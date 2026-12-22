@@ -1,0 +1,176 @@
+{
+ "method": "Point-factor job evaluation",
+ "factors": [
+  {
+   "key": "knowledge",
+   "name": "Knowledge and expertise",
+   "points": [
+    30,
+    60,
+    100,
+    150,
+    210,
+    280
+   ],
+   "levels": [
+    "Follows set procedures, learnt on the job",
+    "Applies a trade or early professional skill",
+    "Fully qualified in one discipline",
+    "Deep expertise, recognised go-to person",
+    "Leads a discipline across the organisation",
+    "Sets direction for a field across the enterprise"
+   ]
+  },
+  {
+   "key": "problem_solving",
+   "name": "Problem solving",
+   "points": [
+    20,
+    45,
+    75,
+    110,
+    150,
+    200
+   ],
+   "levels": [
+    "Routine problems with clear answers",
+    "Chooses between known solutions",
+    "Analyses varied problems and adapts methods",
+    "Solves complex problems with no precedent",
+    "Shapes strategy for a function",
+    "Defines long-term strategy for the business"
+   ]
+  },
+  {
+   "key": "accountability",
+   "name": "Accountability and impact",
+   "points": [
+    20,
+    45,
+    75,
+    110,
+    150,
+    200
+   ],
+   "levels": [
+    "Own tasks, closely checked",
+    "Own outputs, checked at intervals",
+    "Results for a process or small budget",
+    "Results for a team, programme or significant budget",
+    "Results for a function or business line",
+    "Results for the organisation"
+   ]
+  },
+  {
+   "key": "scope",
+   "name": "Scope of influence",
+   "points": [
+    10,
+    25,
+    45,
+    70,
+    100,
+    140
+   ],
+   "levels": [
+    "Own work",
+    "Own team",
+    "Department",
+    "Function or region",
+    "Several functions or countries",
+    "Whole organisation"
+   ]
+  },
+  {
+   "key": "people",
+   "name": "People leadership",
+   "points": [
+    0,
+    15,
+    35,
+    60,
+    90,
+    130
+   ],
+   "levels": [
+    "No people responsibility",
+    "Guides or trains others",
+    "Leads a small team",
+    "Manages managers or a large team",
+    "Leads a function",
+    "Leads several functions"
+   ]
+  },
+  {
+   "key": "communication",
+   "name": "Communication and stakeholders",
+   "points": [
+    10,
+    20,
+    35,
+    55,
+    80,
+    110
+   ],
+   "levels": [
+    "Exchanges routine information",
+    "Explains and advises within the team",
+    "Influences across teams",
+    "Negotiates with senior or external stakeholders",
+    "Persuades executives and key partners",
+    "Represents the organisation externally"
+   ]
+  }
+ ],
+ "grades": [
+  {
+   "grade": "G1",
+   "min": 0,
+   "max": 144,
+   "mid": 120,
+   "spread": 0.2
+  },
+  {
+   "grade": "G2",
+   "min": 145,
+   "max": 204,
+   "mid": 170,
+   "spread": 0.2
+  },
+  {
+   "grade": "G3",
+   "min": 205,
+   "max": 289,
+   "mid": 240,
+   "spread": 0.25
+  },
+  {
+   "grade": "G4",
+   "min": 290,
+   "max": 409,
+   "mid": 340,
+   "spread": 0.25
+  },
+  {
+   "grade": "G5",
+   "min": 410,
+   "max": 579,
+   "mid": 480,
+   "spread": 0.3
+  },
+  {
+   "grade": "G6",
+   "min": 580,
+   "max": 10000,
+   "mid": 680,
+   "spread": 0.3
+  }
+ ],
+ "model": {
+  "min_people": 20,
+  "trim_sd": 2.5,
+  "flag_sd": 1.5,
+  "high_sd": 2.0,
+  "disagreement_pct": 10
+ }
+}
