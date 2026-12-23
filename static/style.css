@@ -33,7 +33,9 @@ h1,h2,h3{font-weight:600;margin:0;letter-spacing:-.005em}
 .btn.ghost{background:transparent}
 .btn.small{min-height:28px;padding:3px 9px;font-size:13px}
 .btn:disabled{opacity:.45;cursor:default}
-select{padding-right:26px}
+select{-webkit-appearance:none;appearance:none;padding-right:32px;background:var(--surface) url(/static/chevron.svg) no-repeat right 11px center/11px 8px;cursor:pointer}
+select:hover{border-color:var(--ink-3)}
+select:disabled{cursor:default;opacity:.6}
 input[type=number]{width:74px;text-align:right}
 input[type=search]{min-width:260px}
 
@@ -676,3 +678,23 @@ label.pill.search input{width:150px}
   .pager{justify-content:space-between}
 }
 @media (max-width:720px){.main table.people:not(.matrix):not(.heat):not(.keep) tbody tr{grid-template-columns:repeat(3,minmax(0,1fr))}}
+
+label.pill select{background:transparent}
+label.pill.open{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+label.pill.open::after{transform:translateY(-25%) rotate(225deg);border-color:var(--accent)}
+.menu{position:fixed;z-index:70;background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:0 18px 44px -14px rgba(21,33,29,.30),0 2px 6px rgba(21,33,29,.06);padding:6px;overflow:auto;max-width:min(380px,calc(100vw - 16px));animation:menu-in .12s ease-out;overscroll-behavior:contain}
+.menu ul{list-style:none;margin:0;padding:0}
+.menu li{position:relative;padding:8px 14px 8px 34px;border-radius:8px;cursor:pointer;font-size:14px;line-height:1.35;color:var(--ink);white-space:nowrap}
+.menu li.hl{background:var(--hover)}
+.menu li.sel{color:var(--accent-2);font-weight:600}
+.menu li.sel::before{content:"";position:absolute;left:13px;top:50%;width:9px;height:5px;border-left:2px solid var(--accent);border-bottom:2px solid var(--accent);transform:translateY(-75%) rotate(-45deg)}
+.menu li.first{margin-bottom:5px}
+.menu li.first::after{content:"";position:absolute;left:8px;right:8px;bottom:-3px;height:1px;background:var(--line-2)}
+.menu li.dis{opacity:.45;cursor:default}
+.menu li[hidden]{display:none}
+.menu-search{position:sticky;top:-6px;z-index:1;background:var(--surface);margin:-6px -6px 4px;padding:6px 6px 6px}
+.menu-search input{width:100%;min-height:36px;border-radius:8px;padding:6px 10px}
+.menu-search input:focus{outline:2px solid var(--accent);outline-offset:0;border-color:transparent}
+.menu-empty{margin:0;padding:10px 12px;color:var(--ink-2);font-size:13.5px}
+@keyframes menu-in{from{opacity:0;transform:translateY(-4px)}}
+@media (prefers-reduced-motion:reduce){.menu{animation:none}}

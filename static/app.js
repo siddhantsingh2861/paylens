@@ -1954,3 +1954,121 @@ async function calibrationView() {
   location.hash = pick ? `#/cycle/${pick.id}/calibration` : "#/merit";
   return "";
 }
+
+const coarse = matchMedia("(pointer: coarse)");
+const menu = document.createElement("div");
+menu.className = "menu";
+menu.hidden = true;
+document.body.append(menu);
+let menuFor = null, menuIdx = -1;
+const canEnhance = (sel) => sel && sel.tagName === "SELECT" && !sel.multiple && !sel.disabled && !coarse.matches;
+const menuItems = () => [...menu.querySelectorAll("li[role=option]:not([hidden]):not(.dis)")];
+
+function placeMenu() {
+  const anchor = (menuFor.closest("label.pill") || menuFor).getBoundingClientRect();
+  const width = Math.max(anchor.width, 200);
+  menu.style.minWidth = `${width}px`;
+  menu.style.left = `${Math.max(8, Math.min(anchor.left, innerWidth - width - 8))}px`;
+  const below = innerHeight - anchor.bottom - 14, above = anchor.top - 14;
+  const want = Math.min(menu.scrollHeight, 360);
+  if (below < want && above > below) { menu.style.top = ""; menu.style.bottom = `${innerHeight - anchor.top + 6}px`; menu.style.maxHeight = `${Math.min(360, above)}px`; }
+  else { menu.style.bottom = ""; menu.style.top = `${anchor.bottom + 6}px`; menu.style.maxHeight = `${Math.max(160, Math.min(360, below))}px`; }
+}
+
+function highlight(i, scroll = true) {
+  const items = menuItems();
+  if (!items.length) return;
+  menuIdx = Math.max(0, Math.min(items.length - 1, i));
+  items.forEach((li, k) => li.classList.toggle("hl", k === menuIdx));
+  if (scroll) items[menuIdx].scrollIntoView({ block: "nearest" });
+  menu.setAttribute("aria-activedescendant", items[menuIdx].id);
+}
+
+function openMenu(sel) {
+  menuFor = sel;
+  const opts = [...sel.options];
+  const name = sel.closest("label")?.querySelector("span")?.textContent || sel.getAttribute("aria-label") || "options";
+  const search = opts.length > 8;
+  menu.setAttribute("role", "listbox");
+  menu.setAttribute("aria-label", name);
+  menu.innerHTML = `${search ? `<div class="menu-search"><input type="search" placeholder="Search ${esc(name.toLowerCase())}" aria-label="Search ${esc(name.toLowerCase())}" autocomplete="off"></div>` : ""}
+    <ul>${opts.map((o, i) => `<li role="option" id="menu-opt-${i}" data-i="${i}" aria-selected="${o.selected}" class="${o.selected ? "sel" : ""}${o.disabled ? " dis" : ""}${i === 0 && o.value === "" && opts.length > 2 ? " first" : ""}">${esc(o.text)}</li>`).join("")}</ul>
+    <p class="menu-empty" hidden>No matches</p>`;
+  menu.hidden = false;
+  sel.closest("label.pill")?.classList.add("open");
+  sel.setAttribute("aria-expanded", "true");
+  placeMenu();
+  const items = menuItems();
+  highlight(Math.max(0, items.findIndex((li) => li.classList.contains("sel"))));
+  if (search) menu.querySelector("input").focus();
+}
+
+function closeMenu(focus = true) {
+  if (!menuFor) return;
+  const sel = menuFor;
+  menu.hidden = true;
+  menu.innerHTML = "";
+  sel.closest("label.pill")?.classList.remove("open");
+  sel.setAttribute("aria-expanded", "false");
+  menuFor = null;
+  if (focus && document.contains(sel)) sel.focus({ preventScroll: true });
+}
+
+function chooseOption(li) {
+  const sel = menuFor, i = Number(li.dataset.i);
+  closeMenu();
+  if (sel.selectedIndex === i) return;
+  sel.selectedIndex = i;
+  sel.dispatchEvent(new Event("input", { bubbles: true }));
+  sel.dispatchEvent(new Event("change", { bubbles: true }));
+}
+
+document.addEventListener("mousedown", (e) => {
+  if (menu.contains(e.target)) return;
+  const pill = e.target.closest("label.pill");
+  const sel = e.target.tagName === "SELECT" ? e.target : pill && !e.target.closest("input") ? pill.querySelector("select") : null;
+  if (canEnhance(sel)) {
+    e.preventDefault();
+    if (menuFor === sel) closeMenu();
+    else { closeMenu(false); sel.focus({ preventScroll: true }); openMenu(sel); }
+    return;
+  }
+  closeMenu(false);
+}, true);
+
+document.addEventListener("click", (e) => { if (menuFor && e.target.closest("label.pill") && !e.target.closest("input")) e.preventDefault(); }, true);
+menu.addEventListener("click", (e) => { const li = e.target.closest("li[role=option]"); if (li && !li.classList.contains("dis")) chooseOption(li); });
+menu.addEventListener("mousemove", (e) => { const li = e.target.closest("li[role=option]"); if (li) highlight(menuItems().indexOf(li), false); });
+menu.addEventListener("input", (e) => {
+  const q = e.target.value.trim().toLowerCase();
+  menu.querySelectorAll("li[role=option]").forEach((li) => { li.hidden = !!q && !li.textContent.toLowerCase().includes(q); });
+  menu.querySelector(".menu-empty").hidden = menuItems().length > 0;
+  highlight(0);
+});
+
+document.addEventListener("keydown", (e) => {
+  if (menuFor) {
+    const items = menuItems();
+    if (e.key === "ArrowDown") { e.preventDefault(); highlight(menuIdx + 1); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); highlight(menuIdx - 1); }
+    else if (e.key === "Home" && e.target.tagName !== "INPUT") { e.preventDefault(); highlight(0); }
+    else if (e.key === "End" && e.target.tagName !== "INPUT") { e.preventDefault(); highlight(items.length - 1); }
+    else if (e.key === "Enter") { e.preventDefault(); if (items[menuIdx]) chooseOption(items[menuIdx]); }
+    else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeMenu(); }
+    else if (e.key === "Tab") closeMenu(false);
+    else if (e.key.length === 1 && e.target.tagName !== "INPUT" && !e.ctrlKey && !e.metaKey) {
+      e.preventDefault();
+      const box = menu.querySelector(".menu-search input");
+      if (box) { box.focus(); box.value += e.key; box.dispatchEvent(new Event("input", { bubbles: true })); return; }
+      const k = items.findIndex((li, idx) => idx > menuIdx && li.textContent.toLowerCase().startsWith(e.key.toLowerCase()));
+      const w = k >= 0 ? k : items.findIndex((li) => li.textContent.toLowerCase().startsWith(e.key.toLowerCase()));
+      if (w >= 0) highlight(w);
+    }
+    return;
+  }
+  if (canEnhance(e.target) && ["ArrowDown", "ArrowUp", "Enter", " "].includes(e.key) && !e.altKey) { e.preventDefault(); openMenu(e.target); }
+}, true);
+
+document.addEventListener("scroll", (e) => { if (menuFor && !menu.contains(e.target)) closeMenu(false); }, true);
+window.addEventListener("resize", () => closeMenu(false));
+window.addEventListener("hashchange", () => closeMenu(false));
