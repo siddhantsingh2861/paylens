@@ -14,7 +14,7 @@ AS_OF = "2026-12-13"
 @pytest.fixture(scope="module")
 def app(tmp_path_factory):
     import os
-    os.environ["PAYLENS_DB"] = str(tmp_path_factory.mktemp("db") / "test.db")
+    os.environ["PAYFAIR_DB"] = str(tmp_path_factory.mktemp("db") / "test.db")
     from app.main import app as application
     from app.seed import seed
     seed(PASSWORD)
@@ -65,7 +65,7 @@ def test_nationality_specific_rule():
 def test_data_routes_need_login(app):
     c = TestClient(app)
     for path in ("/api/meta", "/api/overview", "/api/explore", "/api/exceptions", "/api/exceptions.csv", "/api/equity", "/api/rules",
-                 "/api/download/employees.csv", "/api/download/paylens_base_data.zip"):
+                 "/api/download/employees.csv", "/api/download/payfair_base_data.zip"):
         assert c.get(path).status_code == 401, path
 
 
@@ -168,9 +168,9 @@ def test_downloads_are_raw_scoped_and_reimportable(app):
     india_rows = list(csv.DictReader(io.StringIO(india.get("/api/download/employees.csv").text)))
     assert india_rows and {r["country"] for r in india_rows} == {"India"}
     assert {r["country"] for r in csv.DictReader(io.StringIO(india.get("/api/download/pay_ranges.csv").text))} == {"India"}
-    archive = zipfile.ZipFile(io.BytesIO(india.get("/api/download/paylens_base_data.zip").content))
+    archive = zipfile.ZipFile(io.BytesIO(india.get("/api/download/payfair_base_data.zip").content))
     assert set(archive.namelist()) == {"employees.csv", "pay_history.csv", "pay_ranges.csv", "modelled_ranges.csv", "role_profiles.csv", "exchange_rates.csv", "statutory_rules.json", "README.txt"}
-    assert india.get("/api/download/../../paylens.db").status_code == 404
+    assert india.get("/api/download/../../payfair.db").status_code == 404
     preview = admin.post("/api/import/preview", files={"file": ("e.csv", admin.get("/api/download/employees.csv").content)}).json()
     assert set(preview["mapping"]) == {f["name"] for f in preview["fields"]}
     assert any(r["action"] == "download" for r in admin.get("/api/audit").json()["rows"])

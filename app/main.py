@@ -21,10 +21,10 @@ from . import insights as I
 from . import rules as R
 
 db.init()
-app = FastAPI(title="PayLens", docs_url=None, redoc_url=None)
+app = FastAPI(title="PayFair", docs_url=None, redoc_url=None)
 app.mount("/static", StaticFiles(directory=db.ROOT / "static"), name="static")
 
-COOKIE = "paylens_session"
+COOKIE = "payfair_session"
 _failures = defaultdict(list)
 
 
@@ -403,7 +403,7 @@ def _base_files(user):
 
 
 DOWNLOADS = {"modelled_ranges.csv": "text/csv", "role_profiles.csv": "text/csv", "employees.csv": "text/csv", "pay_history.csv": "text/csv", "pay_ranges.csv": "text/csv", "exchange_rates.csv": "text/csv",
-             "statutory_rules.json": "application/json", "paylens_base_data.zip": "application/zip"}
+             "statutory_rules.json": "application/json", "payfair_base_data.zip": "application/zip"}
 
 
 @app.get("/api/download/{name}")
@@ -413,7 +413,7 @@ def download(name: str, user=Depends(not_function_head)):
     files = _base_files(user)
     if name.endswith(".zip"):
         scope = f"country={user['country'] or 'all'}, bu={user['bu'] or 'all'}, function={user.get('function') or 'all'}"
-        files["README.txt"] = (f"PayLens base data, exported {date.today().isoformat()} by {user['username']} ({scope}).\n"
+        files["README.txt"] = (f"PayFair base data, exported {date.today().isoformat()} by {user['username']} ({scope}).\n"
                                "employees.csv uses the import template columns, so it can be edited and imported again.\n"
                                "Money fields are annual amounts in each employee's own currency.\n")
         buffer = io.BytesIO()
@@ -798,11 +798,12 @@ def cycle_detail(cycle_id: int, currency: str = "INR", user=Depends(admin_only))
 
 
 @app.get("/api/cycles/{cycle_id}/calibration")
-def cycle_calibration(cycle_id: int, user=Depends(admin_only)):
+def cycle_calibration(cycle_id: int, request: Request, user=Depends(admin_only)):
     people = _everyone()
+    ids = {p["emp_id"] for p in apply_filters(people, request)}
     with db.connect() as con:
         cycle = _cycle_or_404(con, cycle_id)
-        proposals = _proposals(con, cycle_id)
+        proposals = {k: v for k, v in _proposals(con, cycle_id).items() if k in ids}
         pools = [dict(r) for r in con.execute("SELECT * FROM pools WHERE cycle_id=?", (cycle_id,))]
     return {"cycle": _cycle_brief(cycle), **merit.calibration(cycle, pools, people, proposals)}
 
@@ -1315,12 +1316,12 @@ def readiness(user=Depends(admin_only)):
         weak += bool(issues)
         model_rows.append({"label": c, "value": f"R² {m.r2:.2f} on {m.n} people" + (f": {', '.join(issues)}" if issues else "")})
     item("Pay model", "Pay line per country", "done" if not weak else "attention",
-         "PayLens fits log fixed pay on role points, function and location for each country. R² is the share of pay differences the line explains.",
+         "PayFair fits log fixed pay on role points, function and location for each country. R² is the share of pay differences the line explains.",
          ["Open pay model", "#/paymodel"], model_rows)
     range_rows = [{"label": c, "value": "Uploaded" if c in uploaded_countries else "Modelled" if c in models else "None"} for c in countries]
     no_range = [r for r in range_rows if r["value"] == "None"]
     item("Pay ranges", "A range for every country", "done" if not no_range else "missing",
-         "Uploaded ranges are your policy and are always used. Where none are uploaded, PayLens uses the modelled range so compa-ratios still work.",
+         "Uploaded ranges are your policy and are always used. Where none are uploaded, PayFair uses the modelled range so compa-ratios still work.",
          ["Upload ranges", "#/data"], range_rows)
     limit = fw["model"]["disagreement_pct"]
     with db.connect() as con:
@@ -1350,7 +1351,7 @@ def readiness(user=Depends(admin_only)):
          "Every currency has a rate to INR." if not currencies else f"No rate for {', '.join(currencies)}.", ["Upload data", "#/data"])
     small = sum(len(ctx["groups"].get(I.peer_key(p), [])) < I.MIN_PEERS for p in people)
     item("Analysis", "Peer groups big enough to compare", "done" if small < 0.1 * n else "attention",
-         f"{small:,} people ({100 * small / n:.0f}%) have fewer than {I.MIN_PEERS} peers in the same country, grade and function. PayLens widens to country and grade for them.")
+         f"{small:,} people ({100 * small / n:.0f}%) have fewer than {I.MIN_PEERS} peers in the same country, grade and function. PayFair widens to country and grade for them.")
     score = round(100 * sum(i["status"] == "done" for i in items) / len(items))
     return {"items": items, "score": score}
 
@@ -1389,9 +1390,9 @@ def _request_view(r, e, rules, ranges):
 
 
 @app.get("/api/requests")
-def list_requests(request: Request, status: str = "", user=Depends(current_user)):
+def list_requests(request: Request, status: str = "", type: str = "", q: str = "", user=Depends(current_user)):
     people, fx = load_people(user, None, date.today())
-    by_id = {p["emp_id"]: p for p in people}
+    by_id = {p["emp_id"]: p for p in apply_filters(people, request)}
     rules, ranges = R.load_rules()["rules"], _ranges()
     with db.connect() as con:
         raw = [dict(r) for r in con.execute("SELECT * FROM requests ORDER BY id DESC")]
@@ -1400,7 +1401,9 @@ def list_requests(request: Request, status: str = "", user=Depends(current_user)
     year = str(date.today().year)
     spend = sum(to_inr(r["cost"], r["currency"]) for r in rows if r["status"] == "approved" and (r["decided_at"] or "").startswith(year))
     counts = {s: sum(r["status"] == s for r in rows) for s in ("pending", "approved", "rejected")}
-    shown = [r for r in rows if not status or r["status"] == status]
+    needle = q.strip().lower()
+    shown = [r for r in rows if (not status or r["status"] == status) and (not type or r["type"] == type)
+             and (not needle or needle in r["name"].lower() or needle in r["emp_id"].lower())]
     return {"rows": shown, "total": len(shown), "all": len(rows), "counts": counts, "spend_inr": round(spend),
             "types": list(REQUEST_TYPES), "can_raise": user["role"] in ("admin", "function_head"), "can_decide": user["role"] == "admin"}
 
@@ -1483,9 +1486,11 @@ def decide_request(request_id: int, body: Decision, user=Depends(admin_only)):
 
 
 @app.get("/api/home")
-def home(currency: str = "INR", user=Depends(not_function_head)):
+def home(request: Request, currency: str = "INR", user=Depends(not_function_head)):
     today = date.today()
-    people, everyone, fx, _, ctx = load_full(user, None, today)
+    people, everyone, fx, _, ctx = load_full(user, request, today)
+    keys = {(p["country"], p["function"]) for p in people}
+    ids = {p["emp_id"] for p in people}
     convert = reporting(fx, currency)
     rules = R.load_rules()
     out = {"currency": currency, "cycles": [], "approvals": [], "requests_pending": 0}
@@ -1495,10 +1500,17 @@ def home(currency: str = "INR", user=Depends(not_function_head)):
             for row in con.execute("SELECT id FROM cycles WHERE status != 'applied' ORDER BY effective_date, id").fetchall():
                 cycle = merit.load_cycle(con, row["id"])
                 proposals = _proposals(con, cycle["id"])
-                pools = _tracker(cycle, _pool_summaries(con, cycle, everyone, proposals))
+                every_pool = _tracker(cycle, _pool_summaries(con, cycle, everyone, proposals))
+                pools = [p for p in every_pool if (p["country"], p["function"]) in keys]
+                if not pools:
+                    continue
                 budget = sum(convert(p["amount"], p["currency"]) for p in pools)
                 spent = sum(convert(p["spent"], p["currency"]) for p in pools)
-                stat = _statutory(cycle, pools, everyone, proposals, fx) if cycle["kind"] == "salary_review" else None
+                stat = _statutory(cycle, every_pool, everyone, proposals, fx) if cycle["kind"] == "salary_review" else None
+                if stat:
+                    mine = [i for i in stat["items"] if i["emp_id"] in ids]
+                    to_inr = reporting(fx, "INR")
+                    stat = {**stat, "people": len(mine), "total_inr": sum(to_inr(i["topup"], i["currency"]) for i in mine)}
                 if cycle["kind"] == "salary_review" and (next_effective is None or cycle["effective_date"] < next_effective):
                     next_effective = cycle["effective_date"]
                 out["cycles"].append({**_cycle_brief(cycle), "budget": round(budget), "spent": round(spent),
@@ -1509,7 +1521,7 @@ def home(currency: str = "INR", user=Depends(not_function_head)):
                 out["approvals"] += [{"cycle_id": cycle["id"], "cycle": cycle["name"], "function": p["function"], "country": p["country"],
                                       "owner": p["owner"], "spent": p["spent"], "amount": p["amount"], "currency": p["currency"], "used_pct": p["used_pct"]}
                                      for p in pools if p["status"] == "submitted" and cycle["status"] == "open"]
-            out["requests_pending"] = con.execute("SELECT count(*) FROM requests WHERE status='pending'").fetchone()[0]
+            out["requests_pending"] = sum(r["emp_id"] in ids for r in con.execute("SELECT emp_id FROM requests WHERE status='pending'"))
             out["recent"] = [_cycle_brief(merit.load_cycle(con, r["id"])) for r in
                              con.execute("SELECT id FROM cycles WHERE status='applied' ORDER BY effective_date DESC LIMIT 3")]
     breach = lambda p, day: any(f["severity"] == "breach" for f in R.statutory_findings(p, rules["rules"], day))
@@ -1587,11 +1599,11 @@ def _letter_body(cycle, e, draft, con, proposal, topup):
     flag = '<p class="draft">Draft. Not yet applied.</p>' if draft else ""
     table_html = f"<table>{table}</table>" if table else ""
     return (f'<article class="letter">{flag}'
-            f'<header><p class="org">PayLens Demo Co.</p><p>Private and confidential</p><p>{cycle["effective_date"]}</p></header>'
+            f'<header><p class="org">PayFair Demo Co.</p><p>Private and confidential</p><p>{cycle["effective_date"]}</p></header>'
             f'<p>{h(e["name"])} ({h(e["emp_id"])})<br>{h(e["designation"])}, {h(e["function"])}, {h(e["location"])}</p>'
             f'<p>Dear {first},</p><p>{intro}</p>{table_html}'
             '<p>Thank you for your contribution this year. If you have questions, speak to your manager or the rewards team.</p>'
-            '<p class="sign">Rewards team</p><footer>Generated by PayLens. Every person and figure in this demo is synthetic.</footer></article>')
+            '<p class="sign">Rewards team</p><footer>Generated by PayFair. Every person and figure in this demo is synthetic.</footer></article>')
 
 
 @app.get("/api/letters/{cycle_id}")

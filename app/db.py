@@ -7,7 +7,11 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 def db_path() -> str:
-    return os.environ.get("PAYLENS_DB", str(ROOT / "paylens.db"))
+    chosen = os.environ.get("PAYFAIR_DB") or os.environ.get("PAYLENS_DB")
+    if chosen:
+        return chosen
+    old = ROOT / "paylens.db"
+    return str(old if old.exists() and not (ROOT / "payfair.db").exists() else ROOT / "payfair.db")
 
 
 EMPLOYEE_FIELDS = {

@@ -10,7 +10,7 @@ from tests.test_app import PASSWORD, client
 @pytest.fixture(scope="module")
 def app(tmp_path_factory):
     import os
-    os.environ["PAYLENS_DB"] = str(tmp_path_factory.mktemp("rewards") / "test.db")
+    os.environ["PAYFAIR_DB"] = str(tmp_path_factory.mktemp("rewards") / "test.db")
     from app.main import app as application
     from app.seed import seed
     seed(PASSWORD)

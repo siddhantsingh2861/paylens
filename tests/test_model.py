@@ -9,7 +9,7 @@ from tests.test_app import PASSWORD, client
 @pytest.fixture(scope="module")
 def app(tmp_path_factory):
     import os
-    os.environ["PAYLENS_DB"] = str(tmp_path_factory.mktemp("model") / "test.db")
+    os.environ["PAYFAIR_DB"] = str(tmp_path_factory.mktemp("model") / "test.db")
     from app.main import app as application
     from app.seed import seed
     seed(PASSWORD)
@@ -121,7 +121,7 @@ def test_lists_report_filtered_and_unfiltered_totals(app):
 def test_function_heads_only_reach_their_own_span(app):
     head, analyst, admin = client(app, "sales.head"), client(app, "india.hr"), client(app, "admin")
     for url in ("/api/overview", "/api/exceptions", "/api/exceptions.csv", "/api/equity", "/api/download/employees.csv",
-                "/api/download/paylens_base_data.zip", "/api/paymodel", "/api/readiness", "/api/audit", "/api/roles"):
+                "/api/download/payfair_base_data.zip", "/api/paymodel", "/api/readiness", "/api/audit", "/api/roles"):
         assert head.get(url).status_code == 403, url
     for url in ("/api/employees", "/api/cases", "/api/insights", "/api/explore", "/api/cycles"):
         assert head.get(url).status_code == 200, url

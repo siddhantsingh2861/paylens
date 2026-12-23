@@ -1,4 +1,4 @@
-# PayLens
+# PayFair
 
 A compensation and rewards tool that sits on top of an HRIS. The rewards team runs salary reviews, bonuses, long-term incentives and off-cycle requests with function heads, and every proposal is checked against statutory minimums, the pay structure and pay equity before it can be approved. Portfolio project. All data is synthetic.
 
@@ -7,14 +7,14 @@ A compensation and rewards tool that sits on top of an HRIS. The rewards team ru
 The landing page explains the product: the cycles it runs, the guardrails on every proposal, the statutory rule pack and the three user roles. Sign in from the top right and pick a role to try.
 
 **For the rewards team (admin)**
-- **Home:** cycles in progress with their stage, budget used, late budgets and compliance budget state; budgets and requests waiting for a decision; announced minimum wage changes and how many people each would catch; pay health
-- **Pay cycles:** salary reviews, bonuses and long-term incentives in one list. Each cycle has stage dates (proposals due, approvals due, effective date), a stage tracker and late flags per budget
+- **Home:** a short to-do list (compliance budgets to approve, budgets waiting, late budgets, drafts, requests), cycles in progress, and a few headline numbers. Each to-do links straight to the place to act
+- **Cycles:** salary reviews, bonuses and long-term incentives in one list, filterable by type, status and year. New cycles are set up in three steps. Each cycle page has a stage tracker, a "Next step" banner that says what to do now, and tabs: Overview, Budgets, Compliance, Calibration and Settings
   - **Salary review:** merit, promotion and correction against a guideline matrix by rating and compa-ratio
   - **Bonus:** budget as a share of target bonus, a company factor, rating multipliers and proration for people who joined during the performance year
   - **Long-term incentive:** grant targets by grade as a share of fixed pay, rating multipliers and a vesting schedule
   - Award guidelines are scaled per budget so paying everyone at guideline uses exactly the budget
 - **Compliance inside the cycle:** new pay is checked against every minimum wage in force in the 12 months after the effective date, including announced rates. Anyone who would fall short gets a statutory top-up into basic pay, funded from a separate compliance budget the rewards team approves. Approving a budget with unfunded top-ups, or applying the cycle, is blocked. Warning-level rules (India's 50% wage definition, Saudi Nitaqat) are shown grouped, with the cost-neutral fix, but do not block. The gender pay gap before and after the cycle is shown by country, with EU grades at 5% or more flagged
-- **Calibration:** average proposal against guideline by rating and compa-ratio band, functions side by side, and outliers more than 2 points (25 for awards) from guideline
+- **Calibration (cycle tab):** average proposal against guideline by rating and compa-ratio band, functions side by side, and outliers more than 2 points (25 for awards) from guideline
 - **Off-cycle requests:** promotions, market adjustments and retention raises raised by function heads or the rewards team. Each shows the new compa-ratio, range position and any statutory shortfall. Requests that would leave someone under a minimum cannot be approved. Rejections need a note. Approval writes to pay and pay history
 - **Letters:** printable increase, bonus and grant letters per person, per budget or per cycle, as drafts once a budget is approved and final once applied
 - **Compliance:** statutory checks for 11 countries (India, France, Germany, Ireland, Netherlands, Poland, Spain, UK, US, UAE, Saudi Arabia) from effective-dated rules in `rules/statutory.json`. Set "As of" to a future date to see who fails after announced changes
@@ -27,9 +27,10 @@ The landing page explains the product: the cycles it runs, the guardrails on eve
   - Progression: no increase in 2+ years, long time in grade
   Each case has a severity and an estimated yearly cost to fix. Select a case to see how it was worked out: the inputs, the rule that fired and the cost arithmetic
 - **Roles:** score each job title on six factors (knowledge, problem solving, accountability, scope, people leadership, communication). Points suggest a grade and flag roles graded differently. The job description and profile overview are kept with the score as evidence. Score one role on screen or many by CSV
-- **Pay model:** for each country, PayLens fits log fixed pay against log role points, function and location (outliers trimmed). It shows the fit, the pay line, function and location differences, and the grade ranges the line implies
+- **Pay model:** for each country, PayFair fits log fixed pay against log role points, function and location (outliers trimmed). It shows the fit, the pay line, function and location differences, and the grade ranges the line implies
 - **Pay ranges are optional.** Uploaded ranges are always used. Where a country has none, the modelled range fills in, so compa-ratios and range cases still work. Uploaded midpoints more than 10% off the pay line are flagged
 - **Data readiness:** after an upload, a checklist of what is in place, what was estimated and what would sharpen the analysis, with links to fix each item
+- One filter bar on every page that has data: Region, Country, Function and Grade, plus filters specific to the page (status, type, search). Filters carry across pages, and each list says what is filtered with one click to clear
 - Every table sorts by any column. Long lists sort on the server so the order covers every page
 - Every list says how many records are on screen, the total before filters, which filters are applied and the page, with one click to clear them. Screens driven by the filter bar also show how many people the filters match
 - **Insights:** compa-ratio spread, pay against performance, position in range by country, time since last increase, grade differentials, pay mix, compa-ratio by tenure, annual increase history
@@ -101,7 +102,7 @@ HRIS CSV -> importer (mapping, validation) -> SQLite
 - Statutory top-ups use announced rates known on the day the cycle is checked. A rate announced later needs the compliance budget re-approved
 - Bonus targets come from the variable pay field. LTI grants are recorded as a value at grant; share prices, units and forfeiture are not modelled
 - Off-cycle requests have no budget of their own; the year's approved total is shown
-- Fonts: IBM Plex Sans, self-hosted under the SIL Open Font License (see `static/fonts`)
+- Fonts: Instrument Sans, self-hosted under the SIL Open Font License (see `static/fonts`)
 
 ## Roadmap
 

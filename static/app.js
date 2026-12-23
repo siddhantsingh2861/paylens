@@ -13,36 +13,39 @@ const STATUS = [
   { key: "ok", label: "Compliant", icon: "✓", fill: "#1F8A5B" },
 ];
 const SEV = { high: { icon: "!", label: "High" }, medium: { icon: "!", label: "Medium" }, low: { icon: "i", label: "Low" } };
-const EVENT_COLOR = { "Annual revision": "#257DE0", Promotion: "#F47230", Correction: "#00B894", "Statutory correction": "#00B894", Hire: "#526072" };
+const EVENT_COLOR = { "Annual revision": "#257DE0", Promotion: "#F47230", Correction: "#00B894", "Statutory correction": "#00B894", Hire: "#56645E" };
 const GENDER_COLOR = { Male: "#257DE0", Female: "#F47230" };
 const UNIT = { "per hour": "/hr", "per month": "/mo", "per year": "/yr" };
 
 const VIEWS = {
-  home: { title: "Home", sub: "", filters: false },
-  compliance: { title: "Compliance", sub: "Statutory minimums and pay ranges, by jurisdiction.", filters: true },
-  employees: { title: "Employees", sub: "Search anyone in your scope and open their full pay picture.", filters: true },
-  cases: { title: "Cases", sub: "Everyone who needs a look, from compliance breaches to pay parity and progression.", filters: true },
-  insights: { title: "Insights", sub: "How pay is spread, how it tracks performance and how it has grown.", filters: true },
-  equity: { title: "Pay equity", sub: "Gender pay gaps, and how pay, increases and promotions compare across groups.", filters: true },
-  explorer: { title: "Explorer", sub: "Cut pay by any two dimensions.", filters: true },
-  merit: { title: "Pay cycles", sub: "", filters: false },
+  home: { title: "Home", sub: "", filters: "lite" },
+  merit: { title: "Cycles", sub: "Salary reviews, bonuses and long-term incentives, from plan to letters.", filters: false },
+  cycle: { title: "Cycle", sub: "", filters: "lite", parent: "merit" },
+  newcycle: { title: "New cycle", sub: "Three steps. You can change everything later, until the cycle is applied.", filters: false, parent: "merit" },
   worksheet: { title: "Worksheet", sub: "", filters: false, parent: "merit" },
-  calibration: { title: "Calibration", sub: "Compare proposals across functions before approving them.", filters: false },
-  requests: { title: "Off-cycle requests", sub: "Promotions and pay changes between cycles, raised by function heads and approved by the rewards team.", filters: false },
+  calibration: { title: "Calibration", sub: "", filters: false, parent: "merit" },
+  requests: { title: "Requests", sub: "", filters: "people" },
+  request: { title: "Request", sub: "", filters: false, parent: "requests" },
+  newrequest: { title: "New request", sub: "", filters: false, parent: "requests" },
+  employees: { title: "Employees", sub: "Search anyone in your scope and open their full pay picture.", filters: true },
   employee: { title: "Employee", sub: "", filters: false, parent: "employees" },
+  cases: { title: "Cases", sub: "Everyone whose pay needs a look, from compliance breaches to parity and progression.", filters: true },
+  compliance: { title: "Compliance", sub: "Statutory minimums and pay ranges, by jurisdiction.", filters: true },
+  equity: { title: "Pay equity", sub: "Gender pay gaps, and how pay, increases and promotions compare across groups.", filters: true },
+  insights: { title: "Insights", sub: "How pay is spread, how it tracks performance and how it has grown.", filters: true },
+  explorer: { title: "Explorer", sub: "Cut pay by any two dimensions.", filters: true },
   roles: { title: "Roles", sub: "What each role is worth, scored on six factors. Points place a role in the grade structure.", filters: false },
   role: { title: "Role", sub: "", filters: false, parent: "roles" },
-  paymodel: { title: "Pay model", sub: "The pay line PayLens fits to what you actually pay, and the ranges it implies.", filters: false },
-  readiness: { title: "Data readiness", sub: "What PayLens has, what it had to estimate, and what would sharpen the analysis.", filters: false },
+  paymodel: { title: "Pay model", sub: "The pay line PayFair fits to what you actually pay, and the ranges it implies.", filters: false },
   rules: { title: "Statutory rules", sub: "", filters: false },
+  readiness: { title: "Data readiness", sub: "What PayFair has, what it had to estimate, and what would sharpen the analysis.", filters: false },
   data: { title: "Data", sub: "", filters: false },
 };
 const NAV = {
-  admin: [["Overview", ["home"]], ["Cycles", ["merit", "calibration", "requests"]], ["Pay structure", ["roles", "paymodel"]], ["People", ["employees", "cases"]],
-    ["Analysis", ["insights", "equity", "explorer"]], ["Guardrails", ["compliance", "rules"]], ["Setup", ["readiness", "data"]]],
-  analyst: [["Overview", ["home"]], ["People", ["employees", "cases"]], ["Analysis", ["insights", "equity", "explorer"]], ["Pay structure", ["roles", "paymodel"]],
-    ["Guardrails", ["compliance", "rules"]], ["Setup", ["data"]]],
-  function_head: [["Cycles", ["merit", "requests"]], ["People", ["employees", "cases"]], ["Analysis", ["insights", "explorer"]]],
+  admin: [["", ["home"]], ["Run", ["merit", "requests"]], ["Review", ["employees", "cases", "compliance", "equity"]], ["Analyse", ["insights", "explorer"]],
+    ["Set up", ["roles", "paymodel", "rules", "readiness", "data"]]],
+  analyst: [["", ["home"]], ["Review", ["employees", "cases", "compliance", "equity"]], ["Analyse", ["insights", "explorer"]], ["Set up", ["roles", "paymodel", "rules", "data"]]],
+  function_head: [["Run", ["merit", "requests"]], ["Review", ["employees", "cases"]], ["Analyse", ["insights", "explorer"]]],
 };
 
 const ICON_PATHS = {
@@ -73,6 +76,7 @@ const state = {
   xsort: "", xdesc: false, tsorts: {}, roles: { q: "", fn: "", show: "" }, pmCountry: "",
   dimension: "nationality", cycleId: null, poolFunction: "", newCycle: false, ws: null,
   nc: { name: "", eff: "", cutoff: "", mode: "total", total: null, flat: 5, pcts: {}, preview: null },
+  cyc: { kind: "", status: "", year: "" }, pf: { status: "", fn: "", late: "" }, req: { status: "pending", type: "", q: "" }, moreFilters: false,
 };
 
 const nf = (cur, digits = 0) => new Intl.NumberFormat(cur === "INR" ? "en-IN" : "en-US", { maximumFractionDigits: digits, minimumFractionDigits: 0 });
@@ -101,7 +105,7 @@ const dateText = (d) => (d ? new Date(d + "T00:00:00").toLocaleDateString("en-GB
 const sw = (s) => `<span class="sw ${s.key}" aria-hidden="true">${s.icon}</span>`;
 const sevBadge = (sev) => `<span class="row" data-v="${{ high: 0, medium: 1, low: 2 }[sev]}"><span class="sw ${sev}" aria-hidden="true">${SEV[sev].icon}</span>${SEV[sev].label}</span>`;
 const empLink = (id, name) => `<a class="emp" href="#/employee/${encodeURIComponent(id)}">${esc(name || id)}</a>${name ? `<span class="id">${esc(id)}</span>` : ""}`;
-const miniBar = (value, max, fill = "#2D3FBF") => `<svg class="mini" viewBox="0 0 100 8" preserveAspectRatio="none" aria-hidden="true"><rect width="100" height="8" fill="#E7EBF0"/><rect width="${Math.max(0, Math.min(100, (100 * (value || 0)) / (max || 1))).toFixed(1)}" height="8" fill="${fill}"/></svg>`;
+const miniBar = (value, max, fill = "#0E6B50") => `<svg class="mini" viewBox="0 0 100 8" preserveAspectRatio="none" aria-hidden="true"><rect width="100" height="8" fill="#EBF0ED"/><rect width="${Math.max(0, Math.min(100, (100 * (value || 0)) / (max || 1))).toFixed(1)}" height="8" fill="${fill}"/></svg>`;
 const statusBadge = (s) => `<span class="badge ${esc(s)}">${esc(String(s).replace("_", " ").replace(/^./, (c) => c.toUpperCase()))}</span>`;
 
 function toast(text) {
@@ -189,6 +193,7 @@ function countBar({ noun, nouns = `${noun}s`, total, all, page, perPage, filters
 }
 
 const CLEARERS = {
+  view: () => { const v = route().view; viewKeys(v).forEach((k) => { state[k] = ""; }); LOCAL_RESET[v]?.(); if (v === "employees") Object.assign(state.emp, { q: "", flagged: false }); if (v === "cases") Object.assign(state.cases, { category: "", type: "", severity: "" }); state.page = 1; state.emp.page = 1; state.cases.page = 1; },
   global: () => { GLOBAL_FILTERS.forEach((k) => { state[k] = ""; }); state.page = 1; state.emp.page = 1; state.cases.page = 1; },
   ex: () => { CLEARERS.global(); state.kind = ""; state.page = 1; },
   emp: () => { CLEARERS.global(); Object.assign(state.emp, { q: "", flagged: false, page: 1 }); },
@@ -297,37 +302,70 @@ async function start() {
   const roleName = { admin: "Rewards team", analyst: "HR analyst", function_head: `${u.function} head` }[u.role] || u.role;
   $("#who").textContent = u.username;
   $("#scope").textContent = `${roleName}. Sees ${u.country || "all countries"}, ${u.bu ? u.bu + " BU" : "all BUs"}${u.function ? `, ${u.function} only` : ""}.`;
-  VIEWS.merit.title = u.role === "admin" ? "Pay cycles" : "My budgets";
-  VIEWS.requests.title = u.role === "admin" ? "Off-cycle requests" : "Requests";
+  VIEWS.merit.title = u.role === "admin" ? "Cycles" : "My budgets";
+  if (u.role !== "admin") VIEWS.merit.sub = "";
   const head = u.role === "function_head";
   VIEWS.employees.title = head ? "My team" : "Employees";
   VIEWS.employees.sub = head ? `Everyone in ${u.function}. Open a person to see their pay, peers and history.` : "Search anyone in your scope and open their full pay picture.";
   VIEWS.cases.sub = head ? `People in ${u.function} whose pay needs a look, from statutory breaches to parity and progression.` : CASES_SUB;
   $("#tabs").innerHTML = (NAV[u.role] || NAV.analyst).map(([group, views]) =>
-    `<div class="navgroup"><p>${group}</p>${views.map((v) => `<a href="#/${v}" data-view="${v}">${icon(v)}<span>${VIEWS[v].title}</span></a>`).join("")}</div>`).join("");
+    `<div class="navgroup">${group ? `<p>${group}</p>` : ""}${views.map((v) => `<a href="#/${v}" data-view="${v}">${icon(v)}<span>${VIEWS[v].title}</span></a>`).join("")}</div>`).join("");
   render();
 }
 
-function select(name, options, all) {
-  const items = (all !== undefined ? [["", all]] : []).concat(options.map((o) => (Array.isArray(o) ? o : [o, o])));
-  return `<label>${esc(label(name))}<select data-key="${name}">${items
-    .map(([v, t]) => `<option value="${esc(v)}" ${state[name] === v ? "selected" : ""}>${esc(t)}</option>`).join("")}</select></label>`;
+function pill(attr, lbl, value, options, allText = "All") {
+  const items = (allText === null ? [] : [["", allText]]).concat(options.map((o) => (Array.isArray(o) ? o : [o, o])));
+  const on = allText !== null && value !== "" && value != null;
+  return `<label class="pill${on ? " on" : ""}"><span>${esc(lbl)}</span><select ${attr}>${items
+    .map(([v, tx]) => `<option value="${esc(v)}" ${String(value ?? "") === String(v) ? "selected" : ""}>${esc(tx)}</option>`).join("")}</select></label>`;
 }
+const select = (name, options, all) => pill(`data-key="${name}"`, label(name), state[name], options, all === undefined ? null : all);
+const getPath = (path) => path.split(".").reduce((o, k) => o?.[k], state);
+const setPath = (path, v) => { const ks = path.split("."), last = ks.pop(); ks.reduce((o, k) => (o[k] ||= {}), state)[last] = v; };
+const lpill = (path, lbl, options, allText = "All") => pill(`data-lf="${path}"`, lbl, getPath(path), options, allText);
+
+const FILTER_SETS = { full: GLOBAL_FILTERS, lite: ["region", "country", "function"], people: ["region", "country", "function", "grade"] };
+const PRIMARY = ["region", "country", "function", "grade"];
+const LOCAL = {
+  merit: () => role() === "admin" ? [lpill("cyc.kind", "Type", Object.entries(KIND_LABEL)), lpill("cyc.status", "Status", CYCLE_STATUS), lpill("cyc.year", "Year", (meta.cycleYears || []))]
+    : [lpill("pf.status", "Status", POOL_STATUS)],
+  cycle: () => route().args[1] === "budgets" ? [lpill("pf.status", "Status", [...POOL_STATUS, ["late", "Late"]])] : [],
+  requests: () => [lpill("req.status", "Status", REQ_STATUS.map(([k, l]) => [k, state.reqCounts ? `${l} (${state.reqCounts[k]})` : l])), lpill("req.type", "Type", state.reqTypes || []),
+    `<label class="pill search${state.req.q ? " on" : ""}"><span>Search</span><input type="search" data-lfq="req.q" value="${esc(state.req.q)}" placeholder="Name or ID"></label>`],
+};
+const LOCAL_RESET = {
+  merit: () => { Object.assign(state.cyc, { kind: "", status: "", year: "" }); state.pf.status = ""; },
+  cycle: () => { state.pf.status = ""; },
+  requests: () => Object.assign(state.req, { status: "", type: "", q: "" }),
+};
+const localActive = (view) => ({ merit: () => (role() === "admin" ? Object.values(state.cyc).some(Boolean) : !!state.pf.status), cycle: () => route().args[1] === "budgets" && !!state.pf.status,
+  requests: () => Object.values(state.req).some(Boolean) }[view]?.() || false);
+const viewKeys = (view) => { const f = VIEWS[view].filters; return FILTER_SETS[f === true ? "full" : f] || (view === "merit" && role() === "function_head" ? FILTER_SETS.lite : []); };
 
 function controls(view) {
-  if (!VIEWS[view].filters) return "";
-  let html = GLOBAL_FILTERS.filter((k) => (meta.filters[k] || []).length > 1).map((k) => {
-    const opts = facetOptions(k);
-    return opts.length ? select(k, opts, "All") : `<label>${esc(label(k))}<select data-key="${k}" disabled><option>Not recorded</option></select></label>`;
-  }).join("");
-  html += `<span class="sep"></span><label>As of<input type="date" data-key="as_of" value="${esc(state.as_of)}"></label>`;
-  if (view !== "equity") html += select("currency", meta.currencies);
+  const keys = viewKeys(view).filter((k) => (meta.filters[k] || []).length > 1);
+  const local = (LOCAL[view]?.() || []).join("");
+  if (!keys.length && !local) return "";
+  const gp = (k) => { const o = facetOptions(k); return o.length ? select(k, o, "All") : ""; };
+  const prim = keys.filter((k) => PRIMARY.includes(k)), more = keys.filter((k) => !PRIMARY.includes(k));
+  const open = state.moreFilters || more.some((k) => state[k]);
+  const active = keys.some((k) => state[k]) || localActive(view);
+  let viewOpts = "";
+  if (VIEWS[view].filters === true) viewOpts += `<label class="pill quiet"><span>Rules as of</span><input type="date" data-key="as_of" value="${esc(state.as_of)}"></label>`;
+  if ((VIEWS[view].filters === true && view !== "equity") || ["home", "cycle", "merit"].includes(view) && role() === "admin") viewOpts += select("currency", meta.currencies);
   if (view === "explorer") {
     const dims = meta.dimensions.map((d) => [d, label(d)]);
-    html += `<span class="sep"></span>` + select("group_by", dims) + select("then_by", dims, "None") +
-      select("metric", [["fixed", "Fixed pay"], ["total", "Total pay"], ["base", "Basic"], ["variable", "Variable"]]);
+    viewOpts += select("group_by", dims) + select("then_by", dims, "None") + select("metric", [["fixed", "Fixed pay"], ["total", "Total pay"], ["base", "Basic"], ["variable", "Variable"]]);
   }
-  return html;
+  return `<div class="fbar"><div class="fbar-main">${local}${prim.map(gp).join("")}${more.length ? (open ? more.map(gp).join("") : `<button type="button" class="pill add" id="more-filters">More filters</button>`) : ""}
+    ${active ? `<button type="button" class="linkbtn" data-clear="view">Clear all</button>` : ""}</div>${viewOpts ? `<div class="fbar-view">${viewOpts}</div>` : ""}</div>`;
+}
+
+function drawControls(view) {
+  const keep = document.activeElement?.dataset?.lfq;
+  $("#controls").innerHTML = controls(view);
+  const el = keep && $(`[data-lfq="${keep}"]`);
+  if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
 }
 
 let renderId = 0;
@@ -338,9 +376,11 @@ async function render() {
   $$("#tabs a").forEach((a) => { a.classList.toggle("on", a.dataset.view === navView); a.toggleAttribute("aria-current", a.dataset.view === navView); });
   $("#title").textContent = VIEWS[view].title;
   $("#subtitle").textContent = VIEWS[view].sub;
-  try { $("#controls").innerHTML = controls(view); }
+  $("#actions").innerHTML = "";
+  try { drawControls(view); }
   catch (err) { $("#controls").innerHTML = ""; $("#view").innerHTML = `<p class="error">This screen could not load: ${esc(err.message)}. If the server was just updated, restart it and refresh the page.</p>`; return; }
-  const views = { home: homeView, compliance, employees, cases, insights, equity, explorer, merit, worksheet, employee, rules: rulesView, data: dataView, roles: rolesView, role: roleView, paymodel: payModelView, readiness: readinessView, calibration: calibrationView, requests: requestsView };
+  const views = { home: homeView, compliance, employees, cases, insights, equity, explorer, merit, cycle: cycleView, newcycle: newCycleView, worksheet, employee, rules: rulesView, data: dataView, roles: rolesView, role: roleView,
+    paymodel: payModelView, readiness: readinessView, calibration: calibrationView, requests: requestsView, request: requestView, newrequest: newRequestView };
   try {
     const html = await views[view](...args);
     if (id !== renderId) return;
@@ -458,13 +498,13 @@ function rangeChart(p) {
   const lo = Math.min(r.min, p.fixed, peer ?? r.min) * 0.93, hi = Math.max(r.max, p.fixed, peer ?? r.max) * 1.05;
   const W = 500, L = 10, R = 490, x = (v) => L + ((v - lo) / (hi - lo)) * (R - L);
   const cur = p.currency;
-  let s = `<rect x="${x(r.min)}" y="34" width="${x(r.max) - x(r.min)}" height="18" rx="3" fill="#E8EBFA"/>`;
+  let s = `<rect x="${x(r.min)}" y="34" width="${x(r.max) - x(r.min)}" height="18" rx="3" fill="#E7F3EE"/>`;
   [0.25, 0.75].forEach((q) => { const v = r.min + q * (r.max - r.min); s += `<line x1="${x(v)}" x2="${x(v)}" y1="34" y2="52" stroke="#FFFFFF" stroke-width="2"/>`; });
-  s += `<line x1="${x(r.mid)}" x2="${x(r.mid)}" y1="30" y2="56" stroke="#2D3FBF" stroke-width="2"/>`;
+  s += `<line x1="${x(r.mid)}" x2="${x(r.mid)}" y1="30" y2="56" stroke="#0E6B50" stroke-width="2"/>`;
   for (const [v, t, anchor] of [[r.min, "Min", "start"], [r.mid, "Mid", "middle"], [r.max, "Max", "end"]])
     s += `<text x="${x(v)}" y="72" text-anchor="${anchor}">${t} ${compact(v, cur)}</text>`;
-  if (peer) s += `<line x1="${x(peer)}" x2="${x(peer)}" y1="30" y2="56" stroke="#526072" stroke-width="1.5" stroke-dasharray="3 3" data-tip="Peer median ${esc(money(peer, cur))}"/><text x="${x(peer)}" y="88" text-anchor="middle">Peer median</text>`;
-  s += `<path d="M ${x(p.fixed) - 7} 14 L ${x(p.fixed) + 7} 14 L ${x(p.fixed)} 26 Z" fill="#16202E"/>`;
+  if (peer) s += `<line x1="${x(peer)}" x2="${x(peer)}" y1="30" y2="56" stroke="#56645E" stroke-width="1.5" stroke-dasharray="3 3" data-tip="Peer median ${esc(money(peer, cur))}"/><text x="${x(peer)}" y="88" text-anchor="middle">Peer median</text>`;
+  s += `<path d="M ${x(p.fixed) - 7} 14 L ${x(p.fixed) + 7} 14 L ${x(p.fixed)} 26 Z" fill="#15211D"/>`;
   s += `<text class="strong" x="${Math.min(R - 60, Math.max(L + 60, x(p.fixed)))}" y="9" text-anchor="middle">${esc(compact(p.fixed, cur))}</text>`;
   return `<svg class="chart" viewBox="0 0 ${W} 94" role="img" aria-label="Fixed pay ${esc(money(p.fixed, cur))} against range ${esc(money(r.min, cur))} to ${esc(money(r.max, cur))}">${s}</svg>`;
 }
@@ -477,18 +517,18 @@ function peerStrip(p) {
   let s = "";
   for (let i = 0; i <= 4; i++) {
     const v = lo + ((hi - lo) * i) / 4;
-    s += `<line x1="${x(v)}" x2="${x(v)}" y1="8" y2="92" stroke="#E7EBF0"/><text x="${x(v)}" y="110" text-anchor="${i === 0 ? "start" : i === 4 ? "end" : "middle"}">${esc(compact(v, p.currency))}</text>`;
+    s += `<line x1="${x(v)}" x2="${x(v)}" y1="8" y2="92" stroke="#EBF0ED"/><text x="${x(v)}" y="110" text-anchor="${i === 0 ? "start" : i === 4 ? "end" : "middle"}">${esc(compact(v, p.currency))}</text>`;
   }
-  s += `<line x1="${x(p.peers.median)}" x2="${x(p.peers.median)}" y1="4" y2="96" stroke="#526072" stroke-dasharray="3 3"/>`;
+  s += `<line x1="${x(p.peers.median)}" x2="${x(p.peers.median)}" y1="4" y2="96" stroke="#56645E" stroke-dasharray="3 3"/>`;
   pts.forEach((q, i) => {
     if (q.self) return;
     const y = 18 + ((i * 37) % 66);
     const tip = `${q.gender === "Female" ? "Woman" : q.gender === "Male" ? "Man" : "Peer"}, ${q.tenure} yrs, rated ${q.rating ?? "–"}: ${money(q.fixed, p.currency)}`;
-    s += `<circle cx="${x(q.fixed).toFixed(1)}" cy="${y}" r="4.5" fill="${GENDER_COLOR[q.gender] || "#A9B2BE"}" fill-opacity=".85" stroke="#FFFFFF" stroke-width="1.5" data-tip="${esc(tip)}"/>`;
+    s += `<circle cx="${x(q.fixed).toFixed(1)}" cy="${y}" r="4.5" fill="${GENDER_COLOR[q.gender] || "#A9B4AF"}" fill-opacity=".85" stroke="#FFFFFF" stroke-width="1.5" data-tip="${esc(tip)}"/>`;
   });
-  s += `<circle cx="${x(p.fixed).toFixed(1)}" cy="51" r="8" fill="#16202E" stroke="#FFFFFF" stroke-width="2.5" data-tip="${esc(p.name)}: ${esc(money(p.fixed, p.currency))}"/>`;
+  s += `<circle cx="${x(p.fixed).toFixed(1)}" cy="51" r="8" fill="#15211D" stroke="#FFFFFF" stroke-width="2.5" data-tip="${esc(p.name)}: ${esc(money(p.fixed, p.currency))}"/>`;
   return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(p.name)} among ${pts.length} peers">${s}</svg>
-    <ul class="legend"><li><span class="dot" aria-hidden="true"></span><svg width="12" height="12" aria-hidden="true"><circle cx="6" cy="6" r="5" fill="#16202E"/></svg>${esc(p.name)}</li><li><span class="dot s1"></span>Men</li><li><span class="dot s2"></span>Women</li><li>Dashed line: peer median</li></ul>`;
+    <ul class="legend"><li><span class="dot" aria-hidden="true"></span><svg width="12" height="12" aria-hidden="true"><circle cx="6" cy="6" r="5" fill="#15211D"/></svg>${esc(p.name)}</li><li><span class="dot s1"></span>Men</li><li><span class="dot s2"></span>Women</li><li>Dashed line: peer median</li></ul>`;
 }
 
 function historyChart(p) {
@@ -504,14 +544,14 @@ function historyChart(p) {
   let s = "";
   for (let i = 0; i <= 3; i++) {
     const v = lo + ((hi - lo) * i) / 3;
-    s += `<line x1="${L}" x2="${R}" y1="${y(v)}" y2="${y(v)}" stroke="#E7EBF0"/><text x="${L - 8}" y="${y(v) + 4}" text-anchor="end">${esc(compact(v, p.currency))}</text>`;
+    s += `<line x1="${L}" x2="${R}" y1="${y(v)}" y2="${y(v)}" stroke="#EBF0ED"/><text x="${L - 8}" y="${y(v) + 4}" text-anchor="end">${esc(compact(v, p.currency))}</text>`;
   }
   const y0 = new Date(start).getFullYear(), y1 = new Date(end).getFullYear(), stepY = Math.max(1, Math.ceil((y1 - y0) / 8));
   for (let yr = y0 + 1; yr <= y1; yr += stepY) s += `<text x="${xt(new Date(yr, 0, 1).getTime())}" y="${B + 18}" text-anchor="middle">${yr}</text>`;
   let d = `M ${x(ev[0].effective_date)} ${y(ev[0].fixed_after)}`;
   ev.slice(1).forEach((e) => { d += ` H ${x(e.effective_date)} V ${y(e.fixed_after)}`; });
   d += ` H ${R}`;
-  s += `<path d="${d}" fill="none" stroke="#16202E" stroke-width="2"/>`;
+  s += `<path d="${d}" fill="none" stroke="#15211D" stroke-width="2"/>`;
   ev.forEach((e) => {
     const tip = `${dateText(e.effective_date)}. ${e.event}${e.pct != null ? ` +${Number(e.pct).toFixed(1)}%` : ""}${e.grade_from && e.grade_from !== e.grade_to ? ` ${e.grade_from} to ${e.grade_to}` : ""}: ${money(e.fixed_after, p.currency)}`;
     s += `<circle cx="${x(e.effective_date).toFixed(1)}" cy="${y(e.fixed_after).toFixed(1)}" r="${e.event === "Annual revision" ? 4 : 6}" fill="${EVENT_COLOR[e.event]}" stroke="#FFFFFF" stroke-width="1.5" data-tip="${esc(tip)}"/>`;
@@ -568,7 +608,7 @@ async function employee(id) {
       ${table(["Cycle", "Type", "Date", "Target", "% of target", "Amount", "Vesting"], p.awards.map((a) => [esc(a.cycle), esc(a.kind_label), dateText(a.effective_date), money(a.target, a.currency), pct(a.pct, 0), `<strong>${money(a.amount, a.currency)}</strong>`,
         a.vesting.length ? a.vesting.map((v) => `${compact(v.amount, a.currency)} on ${dateText(v.date)}`).join("<br>") : `<span class="muted">Paid</span>`]), 3)}</section>` : "";
   const reqLabel = { pending: "Waiting", approved: "Approved", rejected: "Rejected" };
-  const requests = p.requests?.length || p.can_request ? `<section class="block"><div class="toolbar"><h2>Off-cycle requests</h2>${p.can_request && !p.requests.some((r) => r.status === "pending") ? `<a class="btn primary" href="#/requests/new/${encodeURIComponent(p.emp_id)}">Raise a request</a>` : ""}</div>
+  const requests = p.requests?.length || p.can_request ? `<section class="block"><div class="toolbar"><h2>Off-cycle requests</h2>${p.can_request && !p.requests.some((r) => r.status === "pending") ? `<a class="btn primary" href="#/newrequest/${encodeURIComponent(p.emp_id)}">Raise a request</a>` : ""}</div>
       ${p.requests.length ? table(["Raised", "Type", "Increase", "Effective", "Status", "Reason"], p.requests.map((r) => [esc((r.requested_at || "").slice(0, 10)), esc(r.type) + (r.new_grade ? ` to ${esc(r.new_grade)}` : ""), pct(r.pct, 1), dateText(r.effective_date),
         `${esc(reqLabel[r.status])}${r.decision_note ? `<br><span class="muted">${esc(r.decision_note)}</span>` : ""}`, { cls: "wrap", html: esc(r.reason) }]), 2) : empty("No requests for this person.")}</section>` : "";
   return `<p><a href="#/employees">Back to employees</a></p><dl class="facts-row">${facts.map(([t, v]) => `<div><dt>${t}</dt><dd>${v}</dd></div>`).join("")}</dl>
@@ -621,14 +661,14 @@ function histogram(bins) {
   const W = 500, H = 210, L = 34, R = 492, T = 14, B = 176, max = Math.max(...bins.map((b) => b.count), 1);
   const bw = (R - L) / bins.length;
   let s = "";
-  for (let i = 0; i <= 3; i++) { const v = Math.round((max * i) / 3); const yy = B - ((B - T) * i) / 3; s += `<line x1="${L}" x2="${R}" y1="${yy}" y2="${yy}" stroke="#E7EBF0"/><text x="${L - 6}" y="${yy + 4}" text-anchor="end">${v}</text>`; }
+  for (let i = 0; i <= 3; i++) { const v = Math.round((max * i) / 3); const yy = B - ((B - T) * i) / 3; s += `<line x1="${L}" x2="${R}" y1="${yy}" y2="${yy}" stroke="#EBF0ED"/><text x="${L - 6}" y="${yy + 4}" text-anchor="end">${v}</text>`; }
   bins.forEach((b, i) => {
     const h = ((B - T) * b.count) / max, x0 = L + i * bw;
-    s += `<rect x="${(x0 + 1).toFixed(1)}" y="${(B - h).toFixed(1)}" width="${(bw - 2).toFixed(1)}" height="${h.toFixed(1)}" rx="2" fill="#2D3FBF" data-tip="${esc(b.label)}: ${b.count} people"/>`;
+    s += `<rect x="${(x0 + 1).toFixed(1)}" y="${(B - h).toFixed(1)}" width="${(bw - 2).toFixed(1)}" height="${h.toFixed(1)}" rx="2" fill="#0E6B50" data-tip="${esc(b.label)}: ${b.count} people"/>`;
     if (b.from != null && Math.abs((b.from * 100) % 20) < 0.01) s += `<text x="${x0}" y="${B + 16}" text-anchor="middle">${b.from.toFixed(1)}</text>`;
   });
   const one = bins.findIndex((b) => b.from === 1);
-  if (one > 0) s += `<line x1="${L + one * bw}" x2="${L + one * bw}" y1="${T}" y2="${B}" stroke="#16202E" stroke-dasharray="4 3"/><text class="strong" x="${L + one * bw + 4}" y="${T}">Midpoint</text>`;
+  if (one > 0) s += `<line x1="${L + one * bw}" x2="${L + one * bw}" y1="${T}" y2="${B}" stroke="#15211D" stroke-dasharray="4 3"/><text class="strong" x="${L + one * bw + 4}" y="${T}">Midpoint</text>`;
   s += `<text x="${(L + R) / 2}" y="${H - 2}" text-anchor="middle">Compa-ratio</text>`;
   return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Distribution of compa-ratios">${s}</svg>`;
 }
@@ -647,7 +687,7 @@ async function insights() {
     return { cls: `cell h${step}`, html: `${Math.round(share * 100)}%` };
   })]), 99, "heat");
   const sinceMax = Math.max(...d.since_increase.map((s) => s.count), 1);
-  const since = table(["Since last increase", "People", ""], d.since_increase.map((s) => [esc(s.label), fmt(s.count), miniBar(s.count, sinceMax, s.label.startsWith("24") || s.label.startsWith("36") ? "#D29B2B" : "#2D3FBF")]), 1);
+  const since = table(["Since last increase", "People", ""], d.since_increase.map((s) => [esc(s.label), fmt(s.count), miniBar(s.count, sinceMax, s.label.startsWith("24") || s.label.startsWith("36") ? "#D29B2B" : "#0E6B50")]), 1);
   const steps = table(["Country", ...["G1", "G2", "G3", "G4", "G5", "G6"]], d.grade_steps.map((r) => [esc(r.country), ...r.grades.map((g) =>
     g.median ? `${compact(g.median, r.currency)}${g.step != null ? ` <span class="muted">+${g.step}%</span>` : ""}` : "–")]), 1);
   const mixMax = Math.max(...d.pay_mix.map((m) => m.variable_share), 1);
@@ -675,9 +715,9 @@ function gapChart(data) {
   const L = 150, R = 760, W = 880, row = 32, top = 34, H = top + cs.length * row + 30;
   const x = (v) => L + ((v - lo) / (hi - lo)) * (R - L);
   let svg = "";
-  for (let t = lo; t <= hi; t += 5) svg += `<line x1="${x(t)}" x2="${x(t)}" y1="${top - 8}" y2="${H - 26}" stroke="${t === 0 ? "#526072" : "#E7EBF0"}"/><text class="axis" x="${x(t)}" y="${H - 8}" text-anchor="middle">${t}%</text>`;
+  for (let t = lo; t <= hi; t += 5) svg += `<line x1="${x(t)}" x2="${x(t)}" y1="${top - 8}" y2="${H - 26}" stroke="${t === 0 ? "#56645E" : "#EBF0ED"}"/><text class="axis" x="${x(t)}" y="${H - 8}" text-anchor="middle">${t}%</text>`;
   const th = data.threshold;
-  svg += `<line x1="${x(th)}" x2="${x(th)}" y1="${top - 8}" y2="${H - 26}" stroke="#16202E" stroke-width="1.5" stroke-dasharray="4 4"/><text class="axis" x="${x(th) + 6}" y="${top - 14}">EU review trigger, ${th}%</text>`;
+  svg += `<line x1="${x(th)}" x2="${x(th)}" y1="${top - 8}" y2="${H - 26}" stroke="#15211D" stroke-width="1.5" stroke-dasharray="4 4"/><text class="axis" x="${x(th) + 6}" y="${top - 14}">EU review trigger, ${th}%</text>`;
   svg += `<text class="axis" x="${x(0) - 6}" y="${top - 14}" text-anchor="end">Women paid more</text>`;
   cs.forEach((c, i) => {
     const y = top + i * row + row / 2;
@@ -685,8 +725,8 @@ function gapChart(data) {
     if (!c.adjusted) { svg += `<text class="axis" x="${L}" y="${y + 4}">Sample too small</text>`; return; }
     const a = c.adjusted, tip = `${c.country}: ${a.gap}% like-for-like gap (95% range ${a.low}% to ${a.high}%)${a.significant ? "" : ", not statistically significant"}`;
     svg += `<rect x="${L}" y="${y - row / 2}" width="${R - L}" height="${row}" fill="transparent" data-tip="${esc(tip)}"/>`;
-    svg += `<line x1="${x(a.low)}" x2="${x(a.high)}" y1="${y}" y2="${y}" stroke="#2D3FBF" stroke-width="2" data-tip="${esc(tip)}"/>`;
-    svg += `<circle cx="${x(a.gap)}" cy="${y}" r="6" fill="${c.eu ? "#2D3FBF" : "#FFFFFF"}" stroke="#2D3FBF" stroke-width="2" data-tip="${esc(tip)}"/>`;
+    svg += `<line x1="${x(a.low)}" x2="${x(a.high)}" y1="${y}" y2="${y}" stroke="#0E6B50" stroke-width="2" data-tip="${esc(tip)}"/>`;
+    svg += `<circle cx="${x(a.gap)}" cy="${y}" r="6" fill="${c.eu ? "#0E6B50" : "#FFFFFF"}" stroke="#0E6B50" stroke-width="2" data-tip="${esc(tip)}"/>`;
     svg += `<text x="${W}" y="${y + 4}" text-anchor="end">${a.gap}%${a.significant ? "" : " (n.s.)"}</text>`;
   });
   return `<svg class="gapchart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Like-for-like gender pay gap by country">${svg}</svg>`;
@@ -694,7 +734,7 @@ function gapChart(data) {
 
 function dumbbell(w, m) {
   const lo = 0.8, hi = 1.25, x = (v) => 4 + ((Math.max(lo, Math.min(hi, v)) - lo) / (hi - lo)) * 102;
-  return `<svg width="110" height="16" viewBox="0 0 110 16" aria-hidden="true"><line x1="${x(1)}" x2="${x(1)}" y1="0" y2="16" stroke="#D6DCE4"/><line x1="${x(w)}" x2="${x(m)}" y1="8" y2="8" stroke="#A9B2BE" stroke-width="2"/>
+  return `<svg width="110" height="16" viewBox="0 0 110 16" aria-hidden="true"><line x1="${x(1)}" x2="${x(1)}" y1="0" y2="16" stroke="#DCE3DF"/><line x1="${x(w)}" x2="${x(m)}" y1="8" y2="8" stroke="#A9B4AF" stroke-width="2"/>
     <circle cx="${x(w)}" cy="8" r="5" fill="${GENDER_COLOR.Female}"/><circle cx="${x(m)}" cy="8" r="5" fill="${GENDER_COLOR.Male}"/></svg>`;
 }
 
@@ -726,7 +766,7 @@ async function equity() {
   }).join("");
   return `<dl class="figures">${figures.map(([t, v]) => `<div><dt>${t}</dt><dd>${v}</dd></div>`).join("")}</dl>
     <section class="block"><h2>Like-for-like gender pay gap</h2><p class="sub">The gap between women and men doing similar work, after allowing for grade, function, location, tenure and rating. Positive means women are paid less. The line shows the 95% range.</p>
-      <ul class="legend"><li><svg width="14" height="14" aria-hidden="true"><circle cx="7" cy="7" r="6" fill="#2D3FBF"/></svg>EU country</li><li><svg width="14" height="14" aria-hidden="true"><circle cx="7" cy="7" r="5" fill="#fff" stroke="#2D3FBF" stroke-width="2"/></svg>Outside the EU</li></ul>
+      <ul class="legend"><li><svg width="14" height="14" aria-hidden="true"><circle cx="7" cy="7" r="6" fill="#0E6B50"/></svg>EU country</li><li><svg width="14" height="14" aria-hidden="true"><circle cx="7" cy="7" r="5" fill="#fff" stroke="#0E6B50" stroke-width="2"/></svg>Outside the EU</li></ul>
       ${gapChart(data)}<p class="note">${esc(data.eu_note)} <a href="${esc(data.eu_source)}" target="_blank" rel="noopener noreferrer">Source</a></p></section>
     <div class="grid2"><section class="block"><h2>Compa-ratio by gender and grade</h2><p class="sub">Compa-ratio removes grade and currency, so women and men can be compared directly. Gaps of 0.05 or more are marked.</p>
       <ul class="legend"><li><span class="dot s2"></span>Women</li><li><span class="dot s1"></span>Men</li><li>Grey line: midpoint</li></ul>${byGrade}</section>
@@ -741,9 +781,9 @@ function rangeMark(r, max) {
   const tip = `${r.keys.join(", ")}: min ${fmt(r.min)}, middle half ${fmt(r.p25)} to ${fmt(r.p75)}, median ${fmt(r.median)}, max ${fmt(r.max)}`;
   return `<svg class="range" viewBox="0 0 300 18" preserveAspectRatio="none" role="img" aria-label="${esc(tip)}">
     <rect x="0" y="0" width="300" height="18" fill="transparent" data-tip="${esc(tip)}"/>
-    <rect x="${x(r.min)}" y="8.5" width="${Math.max(0.5, x(r.max) - x(r.min))}" height="1" fill="#526072" data-tip="${esc(tip)}"/>
-    <rect x="${x(r.p25)}" y="3" width="${Math.max(1, x(r.p75) - x(r.p25))}" height="12" fill="#2D3FBF" data-tip="${esc(tip)}"/>
-    <rect x="${(x(r.median) - 1).toFixed(1)}" y="1" width="2" height="16" fill="#16202E" data-tip="${esc(tip)}"/></svg>`;
+    <rect x="${x(r.min)}" y="8.5" width="${Math.max(0.5, x(r.max) - x(r.min))}" height="1" fill="#56645E" data-tip="${esc(tip)}"/>
+    <rect x="${x(r.p25)}" y="3" width="${Math.max(1, x(r.p75) - x(r.p25))}" height="12" fill="#0E6B50" data-tip="${esc(tip)}"/>
+    <rect x="${(x(r.median) - 1).toFixed(1)}" y="1" width="2" height="16" fill="#15211D" data-tip="${esc(tip)}"/></svg>`;
 }
 
 async function explorer() {
@@ -766,7 +806,7 @@ async function explorer() {
 function budgetBar(spent, amount) {
   const used = amount ? spent / amount : 0, w = Math.min(1, used) * 1000;
   return `<svg class="budgetbar" viewBox="0 0 1000 12" preserveAspectRatio="none" role="img" aria-label="${Math.round(used * 100)}% of budget used">
-    <rect width="1000" height="12" rx="3" fill="#E7EBF0"/><rect width="${w.toFixed(0)}" height="12" rx="3" fill="${used > 1.0001 ? "#C23A2F" : "#2D3FBF"}"/></svg>`;
+    <rect width="1000" height="12" rx="3" fill="#EBF0ED"/><rect width="${w.toFixed(0)}" height="12" rx="3" fill="${used > 1.0001 ? "#C23A2F" : "#0E6B50"}"/></svg>`;
 }
 
 async function pickCycle() {
@@ -787,174 +827,265 @@ function matrixTable(m, budgetPct, editable) {
 
 const BUDGET_WORD = { salary_review: "% of eligible fixed payroll", bonus: "% of target bonus", lti: "% of target grant" };
 const BUDGET_MAX = { salary_review: 30, bonus: 200, lti: 200 };
+const PAY_WORD = { salary_review: "increases", bonus: "payouts", lti: "grants" };
+const EFFECT_WORD = { salary_review: "Increases take effect", bonus: "Paid on", lti: "Granted on" };
+const CYCLE_STATUS = [["draft", "Draft"], ["open", "Open"], ["closed", "Closed"], ["applied", "Applied"]];
+const POOL_STATUS = [["not_started", "Not started"], ["draft", "In progress"], ["submitted", "Waiting for you"], ["returned", "Returned"], ["approved", "Approved"]];
+const setActions = (html) => { $("#actions").innerHTML = html; };
+
+function geoMatch(country, fn) {
+  if (state.function && fn && state.function !== fn) return false;
+  if (state.country && state.country !== country) return false;
+  const f = meta.facets;
+  if (state.region && f) {
+    const ri = f.keys.indexOf("region"), ci = f.keys.indexOf("country");
+    if (!f.rows.some((r) => r[ri] === state.region && r[ci] === country)) return false;
+  }
+  return true;
+}
+const geoChips = () => ["region", "country", "function"].filter((k) => state[k]).map((k) => `${label(k)}: ${state[k]}`);
 
 async function merit() {
-  const { list, cycleId } = await pickCycle();
-  if (role() !== "admin") return meritHead(list, cycleId);
-  const summary = await api(`/api/cycles/summary?${query()}`);
+  if (role() !== "admin") return meritHead();
+  setActions(`<a class="btn primary" href="#/newcycle">New cycle</a>`);
+  const s = await api(`/api/cycles/summary?currency=${encodeURIComponent(state.currency)}`);
+  const f = state.cyc;
+  const years = [...new Set(s.cycles.map((c) => c.effective_date.slice(0, 4)))].sort().reverse();
+  if (String(meta.cycleYears) !== String(years)) { meta.cycleYears = years; drawControls("merit"); }
+  const rows = s.cycles.filter((c) => (!f.kind || c.kind === f.kind) && (!f.status || c.status === f.status) && (!f.year || c.effective_date.startsWith(f.year)));
   const cur = esc(state.currency);
-  const overview = summary.cycles.length ? table(["Cycle", "Type", "Stage", "Effective", `Budget, ${cur}`, `Spent, ${cur}`, "Used", "People", ""],
-    summary.cycles.map((c) => [
-      `<button type="button" class="btn ghost small" data-cycle="${c.id}" aria-pressed="${c.id === state.cycleId}">${c.id === state.cycleId ? "✓ " : ""}${esc(c.name)}</button>`,
-      kindBadge(c.kind), esc(c.stage), dateText(c.effective_date), compact(c.budget, state.currency), compact(c.spent, state.currency),
-      { cls: "range-cell", html: `<div class="minicell">${budgetBar(c.spent, c.budget)}<span>${c.used_pct}%</span></div>` },
-      fmt(c.people_raised),
-      `<button type="button" class="btn small danger" data-delcycle="${c.id}" data-name="${esc(c.name)}" data-status="${c.status}">Delete</button>`]), 4)
-    : empty("No cycles yet. Start one to set a budget and send it to function heads.");
-  const byKind = Object.entries(summary.cycles.reduce((m, c) => ({ ...m, [KIND_LABEL[c.kind].toLowerCase()]: (m[KIND_LABEL[c.kind].toLowerCase()] || 0) + 1 }), {}));
-  const cyclesBar = summary.cycles.length ? countBar({ noun: "cycle", total: summary.cycles.length, filterable: false,
-    notes: [`${andList(byKind.map(([k, n]) => `${fmt(n)} ${k}`))}. ${fmt(summary.cycles.filter((c) => c.status !== "applied").length)} still in progress.`] }) : "";
-  const all = `<section class="block"><div class="toolbar"><div><h2>All cycles</h2><p class="sub">Salary reviews, bonuses and long-term incentives. For applied cycles, spent is what was actually paid. Pick a cycle to manage it.</p></div>
-      ${state.newCycle ? "" : `<button type="button" class="btn primary" id="nc-toggle">Start a new cycle</button>`}</div>${cyclesBar}${overview}</section>${state.newCycle ? newCycleForm() : ""}`;
-  if (!cycleId || state.newCycle) return all;
-  const d = await api(`/api/cycles/${cycleId}?${query()}`);
-  const c = d.cycle, kind = c.kind, award = kind !== "salary_review";
-  $("#subtitle").textContent = "Run salary reviews, bonuses and long-term incentives: set budgets, collect proposals, approve them and apply, while staying compliant.";
-  const actions = { draft: `<button type="button" class="btn primary" data-cstatus="open">Open for function heads</button>`,
-    open: `<button type="button" class="btn" data-cstatus="closed">Close cycle</button>`,
-    closed: `<button type="button" class="btn" data-cstatus="open">Reopen</button><button type="button" class="btn danger" id="apply-cycle">Apply approved ${kind === "salary_review" ? "increases" : kind === "bonus" ? "payouts" : "grants"}</button>`, applied: "" }[c.status];
-  const t = d.totals, locked = c.status === "applied";
-  const figures = locked && d.applied
-    ? [[`Paid, ${cur}`, compact(d.applied.spent, state.currency)], ["People", fmt(d.applied.people)], ...(kind === "salary_review" ? [["Promotions", fmt(d.applied.promotions)], [`Statutory top-ups, ${cur}`, compact(d.applied.statutory, state.currency)]] : [])]
-    : [[`Total budget, ${cur}`, compact(t.amount, state.currency)], [`Proposed, ${cur}`, `${compact(t.spent, state.currency)} <small>${t.amount ? Math.round((100 * t.spent) / t.amount) : 0}%</small>`],
-      ["Budgets submitted", `${t.by_status.submitted} <small>of ${t.pools}</small>`], ["Approved", `${t.by_status.approved} <small>of ${t.pools}</small>`],
-      t.overdue ? ["Past deadline", `<span class="error">${t.overdue}</span>`] : ["Promotions proposed", award ? "–" : fmt(d.promotions)]];
-  const funcs = [...new Set(d.pools.map((p) => p.function))];
-  if (!funcs.includes(state.poolFunction)) state.poolFunction = (d.pools.find((p) => p.status === "submitted") || d.pools[0] || {}).function || "";
-  const pools = d.pools.filter((p) => p.function === state.poolFunction);
-  const fnRows = funcs.map((f) => {
-    const ps = d.pools.filter((p) => p.function === f), amt = ps.reduce((s, p) => s + p.amount_reporting, 0), sp = ps.reduce((s, p) => s + p.spent_reporting, 0);
-    const counts = ["submitted", "approved", "draft", "returned", "not_started"].map((s) => [s, ps.filter((p) => p.status === s).length]).filter(([, n]) => n);
-    const late = ps.filter((p) => p.overdue).length;
-    return [`<button type="button" class="btn ghost small" data-fn="${esc(f)}" aria-pressed="${f === state.poolFunction}">${f === state.poolFunction ? "✓ " : ""}${esc(f)}</button>`,
-      esc([...new Set(ps.map((p) => p.owner || "Unassigned"))].join(", ")), ps.length, fmt(amt), fmt(sp),
-      { cls: "range-cell", html: `<div class="minicell">${budgetBar(sp, amt)}<span>${amt ? ((100 * sp) / amt).toFixed(1) : 0}%</span></div>` },
-      `<span class="row">${counts.map(([s, n]) => `${statusBadge(s)}<span class="muted">${n}</span>`).join(" ")}${late ? ` <span class="error">${late} late</span>` : ""}</span>`];
+  const howto = `<details class="howto"${s.cycles.length ? "" : " open"}><summary>How a cycle works</summary><ol class="flow">
+      <li><b>Plan</b><span>Pick the type, dates and budget. The cycle starts as a draft only you can see.</span></li>
+      <li><b>Propose</b><span>Open it. Each function head gets a budget per country and proposes against a guideline.</span></li>
+      <li><b>Review</b><span>Approve or return each budget. Fund any statutory top-ups and compare functions in Calibration.</span></li>
+      <li><b>Apply</b><span>Close the cycle and apply it. Pay records update and letters are ready to print.</span></li></ol></details>`;
+  const filters = [f.kind && `Type: ${KIND_LABEL[f.kind]}`, f.status && `Status: ${CYCLE_STATUS.find(([k]) => k === f.status)[1]}`, f.year && `Year: ${f.year}`].filter(Boolean);
+  const list = rows.length ? table(["Cycle", "Stage", "Effective", `Budget, ${cur}`, "Used", "People"], rows.map((c) => [
+      `<span class="stack-cell"><strong>${esc(c.name)}</strong>${kindBadge(c.kind)}</span>`, stagePill(c), dateText(c.effective_date), compact(c.budget, state.currency),
+      { cls: "range-cell", html: `<div class="minicell">${budgetBar(c.spent, c.budget)}<span>${c.used_pct}%</span></div>` }, fmt(c.people_raised)]), [3, 5], "click", (i) => `data-href="#/cycle/${rows[i].id}"`)
+    : empty(s.cycles.length ? "No cycles match these filters." : "No cycles yet. Start one with New cycle.");
+  return `${howto}<section class="block">${countBar({ noun: "cycle", total: rows.length, all: s.cycles.length, filters, clear: "view",
+      notes: [`${fmt(rows.filter((c) => c.status !== "applied").length)} in progress. Select a cycle to manage it.`] })}${list}</section>`;
+}
+
+function stagePill(c) {
+  const due = c.stage === "Propose" ? c.stages?.propose_by : c.stage === "Review and approve" ? c.stages?.approve_by : null;
+  const late = due && meta.today > due;
+  return `<span class="stage-pill ${c.status}">${esc(c.stage)}</span>${due ? ` <small class="${late ? "error" : "muted"}">${late ? "was due" : "due"} ${dateText(due)}</small>` : ""}`;
+}
+
+function nextStep(d) {
+  const c = d.cycle, t = d.totals, stat = d.statutory, word = PAY_WORD[c.kind];
+  const pools = d.pools, submitted = pools.filter((p) => p.status === "submitted").length, late = pools.filter((p) => p.overdue).length;
+  const go = (tab, text, set = "") => `<a class="btn primary" href="#/cycle/${c.id}/${tab}"${set ? ` data-set="${set}"` : ""}>${text}</a>`;
+  if (c.status === "draft") return ["Check the budgets and dates, then open the cycle so function heads can start proposing.", `<button type="button" class="btn primary" data-cstatus="open">Open to function heads</button>`];
+  if (c.status === "applied") return [`Applied. ${word[0].toUpperCase() + word.slice(1)} are in each person's record and letters are ready to print.`, `<a class="btn primary" href="/api/letters/${c.id}" target="_blank" rel="noopener">Print all letters</a>`];
+  if (c.status === "closed") return [`Proposals are locked. Apply the cycle to write approved ${word} into pay records. This cannot be undone.`, `<button type="button" class="btn primary" id="apply-cycle">Apply cycle</button>`, "warn"];
+  if (stat && stat.people && stat.state !== "approved") return [`Approve the compliance budget first. ${plural(stat.people, "person needs", "people need")} a statutory top-up of ${compact(stat.total_reporting, state.currency)} ${esc(state.currency)}. Budgets that include them cannot be approved until you do.`, go("compliance", "Review compliance budget"), "warn"];
+  if (submitted) return [`${plural(submitted, "budget is", "budgets are")} waiting for your approval.`, go("budgets", "Review budgets", "pf.status:submitted")];
+  if (late) return [`${plural(late, "budget is", "budgets are")} past the proposal deadline. Remind the owners or extend the date in Settings.`, go("budgets", "See late budgets", "pf.status:late"), "warn"];
+  if (t.by_status.approved === t.pools && t.pools) return ["Every budget is approved. Close the cycle to lock proposals, then apply it.", `<button type="button" class="btn primary" data-cstatus="closed">Close cycle</button>`];
+  return [`Function heads are proposing. ${t.by_status.submitted + t.by_status.approved} of ${t.pools} budgets are in${c.stages.propose_by ? `, due ${dateText(c.stages.propose_by)}` : ""}.`, go("budgets", "See budgets")];
+}
+
+const CYCLE_TABS = [["overview", "Overview"], ["budgets", "Budgets"], ["compliance", "Compliance"], ["calibration", "Calibration"], ["settings", "Settings"]];
+
+async function cycleView(id, tab = "overview") {
+  if (role() !== "admin") { location.hash = "#/merit"; return ""; }
+  const d = await api(`/api/cycles/${id}?${query()}`);
+  const c = d.cycle;
+  state.cycleId = c.id;
+  const tabs = CYCLE_TABS.filter(([k]) => k !== "compliance" || c.kind === "salary_review");
+  if (!tabs.some(([k]) => k === tab)) tab = "overview";
+  $("#title").textContent = c.name;
+  $("#subtitle").textContent = `${KIND_LABEL[c.kind]}. ${EFFECT_WORD[c.kind]} ${dateText(c.effective_date)}.`;
+  const status = { draft: "", open: `<button type="button" class="btn" data-cstatus="closed">Close cycle</button>`, closed: `<button type="button" class="btn" data-cstatus="open">Reopen</button>`, applied: "" }[c.status];
+  setActions(`<a class="btn ghost" href="#/merit">All cycles</a>${status}`);
+  const [text, button, tone] = nextStep(d);
+  const head = `<section class="cycle-head">${stageTrack(c)}<div class="next ${tone || ""}"><p><strong>Next step.</strong> ${text}</p>${button}</div></section>
+    <nav class="tabs" aria-label="Cycle sections">${tabs.map(([k, l]) => `<a href="#/cycle/${c.id}/${k}"${k === tab ? ' class="on" aria-current="page"' : ""}>${l}${k === "budgets" && d.totals.by_status.submitted ? ` <span class="count">${d.totals.by_status.submitted}</span>` : ""}${k === "compliance" && d.statutory?.people && d.statutory.state !== "approved" ? ' <span class="count warn">!</span>' : ""}</a>`).join("")}</nav>`;
+  const body = { overview: cycleOverview, budgets: cycleBudgets, compliance: complianceSection, calibration: calibrationTab, settings: cycleSettings }[tab];
+  return head + (await body(d));
+}
+
+function cycleOverview(d) {
+  const c = d.cycle, t = d.totals, award = c.kind !== "salary_review", cur = esc(state.currency);
+  const pools = d.pools.filter((p) => geoMatch(p.country, p.function));
+  const amt = pools.reduce((s, p) => s + p.amount_reporting, 0), spent = pools.reduce((s, p) => s + p.spent_reporting, 0);
+  const figures = c.status === "applied" && d.applied
+    ? [[`Paid, ${cur}`, compact(d.applied.spent, state.currency)], ["People", fmt(d.applied.people)], ...(award ? [] : [["Promotions", fmt(d.applied.promotions)], [`Statutory top-ups, ${cur}`, compact(d.applied.statutory, state.currency)]])]
+    : [[`Budget, ${cur}`, compact(amt, state.currency)], [`Proposed, ${cur}`, `${compact(spent, state.currency)} <small>${amt ? Math.round((100 * spent) / amt) : 0}%</small>`],
+      ["Approved", `${pools.filter((p) => p.status === "approved").length} <small>of ${pools.length} budgets</small>`],
+      ["Late", pools.some((p) => p.overdue) ? `<span class="error">${pools.filter((p) => p.overdue).length}</span>` : "0"]];
+  const fns = [...new Set(pools.map((p) => p.function))].sort();
+  const fnRows = fns.map((f) => {
+    const ps = pools.filter((p) => p.function === f), a = ps.reduce((s, p) => s + p.amount_reporting, 0), sp = ps.reduce((s, p) => s + p.spent_reporting, 0);
+    const done = ps.filter((p) => ["submitted", "approved"].includes(p.status)).length;
+    return [`<a href="#/cycle/${c.id}/budgets" data-set="function:${esc(f)}">${esc(f)}</a>`, esc([...new Set(ps.map((p) => p.owner || "Unassigned"))].join(", ")),
+      { cls: "range-cell", html: `<div class="minicell">${budgetBar(sp, a)}<span>${a ? ((100 * sp) / a).toFixed(0) : 0}%</span></div>` },
+      `${done} of ${ps.length} in${ps.some((p) => p.overdue) ? ' <span class="error">late</span>' : ""}`];
   });
+  const checks = d.checks.length ? `<ul class="checks">${d.checks.slice(0, 6).map((k) => `<li><span class="sw ${k.severity}" aria-hidden="true">!</span><div><strong>${esc(k.check)}</strong><br><span class="muted">${esc(k.detail)}</span></div></li>`).join("")}</ul>${d.checks.length > 6 ? `<p class="note">${d.checks.length - 6} more. Open Calibration to dig in.</p>` : ""}`
+    : empty("Nothing to flag in the proposals so far.");
+  return `
+    <dl class="figures">${figures.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl>
+    <div class="grid2"><section class="block"><div class="block-head"><h2>By function</h2><a href="#/cycle/${c.id}/budgets">All budgets</a></div>
+      ${fnRows.length ? table(["Function", "Owner", "Used", "Budgets in"], fnRows, 99, "nosort") : empty("No budgets match these filters.")}</section>
+      <section class="block"><div class="block-head"><h2>Worth a look</h2><a href="#/cycle/${c.id}/calibration">Calibration</a></div>${checks}</section></div>`;
+}
+
+function cycleBudgets(d) {
+  const c = d.cycle, kind = c.kind, locked = c.status === "applied", cur = esc(state.currency);
+  const pf = state.pf;
+  const pools = d.pools.filter((p) => geoMatch(p.country, p.function) && (!pf.status || (pf.status === "late" ? p.overdue : p.status === pf.status)));
   const letterLink = (p) => (locked || p.status === "approved") ? `<a href="/api/letters/${c.id}?country=${encodeURIComponent(p.country)}&function=${encodeURIComponent(p.function)}" target="_blank" rel="noopener">Letters</a>` : "";
-  const poolRows = pools.map((p) => [
-    `<a href="#/worksheet/${c.id}/${encodeURIComponent(p.country)}/${encodeURIComponent(p.function)}">${esc(p.country)}</a>`,
-    locked ? esc(p.owner || "–") : `<select data-owner="${esc(p.country)}|${esc(p.function)}" aria-label="Owner"><option value="">Unassigned</option>${d.heads.map((h) => `<option ${h === p.owner ? "selected" : ""}>${esc(h)}</option>`).join("")}</select>`,
-    `${fmt(p.filled)} <span class="muted">of ${fmt(p.headcount)}</span>`,
-    locked ? `${+p.budget_pct.toFixed(2)}%` : `<input type="number" step="0.01" min="0" max="${BUDGET_MAX[kind]}" data-bpct="${esc(p.country)}|${esc(p.function)}" value="${+p.budget_pct.toFixed(2)}" aria-label="Budget percent">`,
-    money(p.amount, p.currency), money(p.spent, p.currency), { cls: "range-cell", html: `<div class="minicell">${budgetBar(p.spent, p.amount)}<span class="${p.used_pct > 100 ? "error" : ""}">${p.used_pct}%</span></div>` },
-    ...(kind === "salary_review" && !locked ? [p.statutory?.people ? `<span class="row"><span class="sw ${d.statutory?.state === "approved" ? "ok" : "breach"}" aria-hidden="true">${d.statutory?.state === "approved" ? "✓" : "!"}</span>${p.statutory.people}</span>` : "–"] : []),
-    `${statusBadge(p.status)}${p.overdue ? ` <span class="error">late</span>` : ""}`,
-    `<span class="row">${p.status === "submitted" && c.status === "open" ? `<button type="button" class="btn small primary" data-pact="approve" data-pool="${esc(p.country)}|${esc(p.function)}">Approve</button><button type="button" class="btn small" data-pact="return" data-pool="${esc(p.country)}|${esc(p.function)}">Return</button>`
-      : p.status === "approved" && c.status === "open" ? `<button type="button" class="btn small" data-pact="return" data-pool="${esc(p.country)}|${esc(p.function)}">Return</button>` : ""}${letterLink(p)}</span>`]);
-  const poolHead = ["Country", "Owner", "Filled in", `Budget ${award ? "%" : "%"}`, "Budget", "Proposed", "Used", ...(kind === "salary_review" && !locked ? ["Top-ups"] : []), "Status", ""];
-  const checks = d.checks.length ? `<ul class="checks">${d.checks.map((k) => `<li><span class="sw ${k.severity}" aria-hidden="true">!</span><div><strong>${esc(k.check)}</strong><br><span class="muted">${esc(k.detail)}</span>
-      ${k.ids ? `<br>${k.ids.slice(0, 6).map((id) => `<a href="#/employee/${encodeURIComponent(id)}">${esc(id)}</a>`).join(", ")}` : ""}</div></li>`).join("")}</ul>` : empty("Nothing to flag in the proposals so far.");
-  const incMax = Math.max(...d.by_rating.map((r) => r.avg), 1);
-  const unitWord = award ? "Average payout, % of target" : "Average proposed increase";
-  const byRating = d.by_rating.length ? table(["Rating", "People", unitWord], d.by_rating.map((r) => [r.rating, fmt(r.n), `<span class="minicell">${miniBar(r.avg, incMax * 1.1)}${pct(r.avg, award ? 0 : 2)}</span>`]), 1) : empty("No proposals yet.");
-  const dates = `<div class="form-row stage-dates"><label>Proposals due<input type="date" id="st-propose" value="${esc(c.stages.propose_by || "")}" ${locked ? "disabled" : ""}></label>
-      <label>Approvals due<input type="date" id="st-approve" value="${esc(c.stages.approve_by || "")}" ${locked ? "disabled" : ""}></label>${locked ? "" : `<button type="button" class="btn" id="save-stages">Save dates</button>`}</div>`;
-  return `${all}
-    <section class="block"><div class="toolbar"><div class="row"><h2>${esc(c.name)}</h2>${kindBadge(kind)}${statusBadge(c.status)}</div><div class="row">${actions}</div></div>
-      <p class="sub">${kind === "salary_review" ? `Increases take effect ${dateText(c.effective_date)}` : kind === "bonus" ? `Paid on ${dateText(c.effective_date)}` : `Granted on ${dateText(c.effective_date)}`}. Eligible if joined on or before ${dateText(c.eligibility_cutoff)}${kind === "lti" ? ` and in ${esc(Object.keys(c.settings.grades).join(", "))}` : kind === "bonus" ? " and on a bonus plan" : ""}.</p>
-      ${stageTrack(c)}${dates}
-      <dl class="figures">${figures.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl></section>
-    ${kind === "salary_review" && !locked ? complianceSection(d) : ""}
-    <section class="block"><h2>Budgets by function</h2><p class="sub">Totals in ${cur}. Pick a function to see its budget in each country, who owns it and whether it is on time.</p>
-      ${countBar({ noun: "function", total: fnRows.length, filterable: false, notes: [`Together they hold ${plural(d.pools.length, "country budget")} for ${plural(d.pools.reduce((s, p) => s + p.headcount, 0), "eligible person", "eligible people")}.`] })}
-      ${table(["Function", "Owner", "Countries", `Budget, ${cur}`, `Proposed, ${cur}`, "Used", "Status"], fnRows, 3)}</section>
-    <section class="block"><div class="toolbar"><div><h2>${esc(state.poolFunction)} budgets by country</h2><p class="sub">Each budget is ${BUDGET_WORD[kind]}, in local currency. Change the percent or the owner, then save. Open a country to see the worksheet.${kind === "salary_review" ? " Top-ups are people who need a statutory top-up, paid from the compliance budget." : ""}</p></div>
-      ${locked ? "" : `<button type="button" class="btn primary" id="save-pools">Save budget changes</button>`}</div>
-      ${countBar({ noun: "country budget", total: pools.length, filters: [`Function: ${state.poolFunction}`], all: d.pools.length,
-        notes: [`${plural(pools.reduce((s, p) => s + p.headcount, 0), "eligible person", "eligible people")}. Pick another function above to switch.`] })}
-      ${table(poolHead, poolRows, 2, "pools")}</section>
-    <div class="grid2"><section class="block"><h2>Checks before approval</h2><p class="sub">Things the rewards team usually questions. <a href="#/calibration">Open calibration</a> to compare functions side by side.</p>${checks}</section>
-      <section class="block"><h2>${award ? "Payout" : "Proposed increase"} by rating</h2><p class="sub">${award ? "Higher ratings should get clearly more of their target." : "Merit, promotion and correction together. Higher ratings should get clearly more."}</p>${byRating}</section></div><br>
-    ${cycleSettings(d, locked)}`;
+  const top = kind === "salary_review" && !locked;
+  const rows = pools.map((p) => {
+    const key = `${esc(p.country)}|${esc(p.function)}`;
+    return [esc(p.function), `<a href="#/worksheet/${c.id}/${encodeURIComponent(p.country)}/${encodeURIComponent(p.function)}">${esc(p.country)}</a>`,
+      locked ? esc(p.owner || "–") : `<select data-owner="${key}" aria-label="Owner"><option value="">Unassigned</option>${d.heads.map((h) => `<option ${h === p.owner ? "selected" : ""}>${esc(h)}</option>`).join("")}</select>`,
+      `${fmt(p.filled)} <span class="muted">of ${fmt(p.headcount)}</span>`,
+      locked ? `${+p.budget_pct.toFixed(2)}%` : `<input type="number" step="0.01" min="0" max="${BUDGET_MAX[kind]}" data-bpct="${key}" value="${+p.budget_pct.toFixed(2)}" aria-label="Budget percent">`,
+      money(p.amount, p.currency), { cls: "range-cell", html: `<div class="minicell">${budgetBar(p.spent, p.amount)}<span class="${p.used_pct > 100 ? "error" : ""}">${p.used_pct}%</span></div>` },
+      ...(top ? [p.statutory?.people ? `<span class="topup-n">${p.statutory.people}</span>` : `<span class="muted">–</span>`] : []),
+      `${statusBadge(p.status === "submitted" ? "submitted" : p.status)}${p.overdue ? ' <span class="error">late</span>' : ""}`,
+      `<span class="row">${p.status === "submitted" && c.status === "open" ? `<button type="button" class="btn small primary" data-pact="approve" data-pool="${key}">Approve</button><button type="button" class="btn small" data-pact="return" data-pool="${key}">Return</button>`
+        : p.status === "approved" && c.status === "open" ? `<button type="button" class="btn small" data-pact="return" data-pool="${key}">Return</button>` : ""}${letterLink(p)}</span>`];
+  });
+  const filters = [...geoChips(), pf.status && `Status: ${pf.status === "late" ? "Late" : POOL_STATUS.find(([k]) => k === pf.status)[1]}`].filter(Boolean);
+  return `<section class="block"><div class="block-head"><div><h2>Budgets</h2><p class="sub">One budget per function and country, as ${BUDGET_WORD[kind]}. Open a country to see the worksheet.${top ? " Top-ups counts people who need a statutory top-up from the compliance budget." : ""}</p></div>
+      ${locked ? "" : `<button type="button" class="btn primary" id="save-pools">Save changes</button>`}</div>
+    ${countBar({ noun: "budget", total: pools.length, all: d.pools.length, filters, clear: "view", notes: [`${plural(pools.reduce((s, p) => s + p.headcount, 0), "eligible person", "eligible people")}.`] })}
+    ${pools.length ? table(["Function", "Country", "Owner", "Filled in", "Budget %", "Budget", "Proposed", ...(top ? ["Top-ups"] : []), "Status", ""], rows, [5], "pools") : empty("No budgets match these filters.")}</section>`;
 }
 
 function complianceSection(d) {
   const s = d.statutory, cur = esc(state.currency);
   if (!s) return "";
-  const stateText = { none: ["ok", "✓", "Nobody needs a top-up"], approved: ["ok", "✓", "Approved"], pending: ["breach", "!", "Waiting for approval"], changed: ["warning", "!", "Changed since approval"] }[s.state];
-  const approvedBy = s.approved ? `Approved by ${esc(s.approved.by)} on ${esc(s.approved.at.slice(0, 10))} for ${plural(s.approved.people, "person", "people")}.` : "";
-  const byCountry = s.by_country.length ? table(["Country", "People", "Top-up, local", `Top-up, ${cur}`], s.by_country.map((r) => [esc(r.country), fmt(r.people), money(r.topup, r.currency), compact(r.topup_reporting, state.currency)]), 1) : "";
-  const people = s.items.length ? `<details class="method"><summary>See all ${plural(s.items.length, "person", "people")}</summary>${table(["Employee", "Country", "Function", "Proposed", "New fixed", "Top-up", "Minimum that binds", "From"],
-    s.items.map((i) => [empLink(i.emp_id, i.name), esc(i.country), esc(i.function), i.eligible ? pct(i.pct) : `<span class="muted">Not eligible</span>`, money(i.new_fixed, i.currency), money(i.topup, i.currency),
+  const items = s.items.filter((i) => geoMatch(i.country, i.function));
+  const byCountry = s.by_country.filter((r) => geoMatch(r.country));
+  const warnings = s.warnings.filter((w) => geoMatch(w.country));
+  const equity = s.equity.filter((r) => geoMatch(r.country));
+  const stateText = { none: ["ok", "✓", "Nobody needs a top-up"], approved: ["ok", "✓", "Approved"], pending: ["breach", "!", "Waiting for your approval"], changed: ["warning", "!", "Changed since approval"] }[s.state];
+  const scope = geoChips();
+  const byCountryTable = byCountry.length ? table(["Country", "People", "Top-up, local", `Top-up, ${cur}`], byCountry.map((r) => [esc(r.country), fmt(r.people), money(r.topup, r.currency), compact(r.topup_reporting, state.currency)]), 1) : empty("No top-ups needed here.");
+  const people = items.length ? `<details class="method"><summary>See the ${plural(items.length, "person", "people")}</summary>${table(["Employee", "Country", "Function", "Proposed", "New fixed", "Top-up", "Minimum that applies", "From"],
+    items.map((i) => [empLink(i.emp_id, i.name), esc(i.country), esc(i.function), i.eligible ? pct(i.pct) : `<span class="muted">Not eligible</span>`, money(i.new_fixed, i.currency), money(i.topup, i.currency),
       esc(i.rule), `${dateText(i.from)}${i.starts_later ? ' <span class="muted">announced</span>' : ""}`]), 3)}</details>` : "";
-  const warnings = s.warnings.length ? `<ul class="checks">${s.warnings.map((w) => `<li><span class="sw warning" aria-hidden="true">!</span><div><strong>${esc(w.check)}, ${esc(w.country)}</strong><br><span class="muted">${esc(w.detail)}</span><br>${w.ids.map((id) => `<a href="#/employee/${encodeURIComponent(id)}">${esc(id)}</a>`).join(", ")}</div></li>`).join("")}</ul>` : empty("No warnings.");
-  const eq = s.equity.length ? table(["Country", "Women", "Men", "Gap before", "Gap after", "Change", "EU grades at 5% or more"], s.equity.map((r) => [esc(r.country), fmt(r.women), fmt(r.men), pct(r.before), pct(r.after),
+  const warn = warnings.length ? `<ul class="checks">${warnings.map((w) => `<li><span class="sw warning" aria-hidden="true">!</span><div><strong>${esc(w.check)}, ${esc(w.country)}</strong><br><span class="muted">${esc(w.detail)}</span></div></li>`).join("")}</ul>` : empty("No warnings.");
+  const eq = equity.length ? table(["Country", "Gap before", "Gap after", "Change", "EU grades at 5% or more"], equity.map((r) => [esc(r.country), pct(r.before), pct(r.after),
     `<span class="${r.change > 0.2 ? "error" : r.change < -0.2 ? "good" : ""}">${r.change > 0 ? "+" : ""}${r.change.toFixed(1)} pts</span>`,
-    r.eu ? (r.flagged.length ? r.flagged.map((g) => `${esc(g.grade)} ${pct(g.after)}`).join(", ") : "None") : `<span class="muted">Not EU</span>`]), 1) : empty("Too few women or men to compare.");
-  return `<section class="block guard"><div class="toolbar"><div class="row"><h2>Compliance budget</h2><span class="row"><span class="sw ${stateText[0]}" aria-hidden="true">${stateText[1]}</span>${stateText[2]}</span></div>
+    { cls: "wrap", html: r.eu ? (r.flagged.length ? r.flagged.map((g) => `${esc(g.grade)} ${pct(g.after)}`).join(", ") : "None") : `<span class="muted">Not EU</span>` }]), [1, 2]) : empty("Too few women or men to compare.");
+  return `${scope.length ? `<p class="scopecount">The approval below covers the whole cycle, not only the filtered countries.</p>` : ""}
+    <section class="block"><div class="block-head"><div><h2>Statutory top-ups</h2><p class="sub">New pay is checked against every minimum wage in force from ${dateText(s.window[0])} to ${dateText(s.window[1])}, including announced rates. Top-ups are paid from this separate budget, not from function heads' budgets.</p></div>
       ${s.people && s.state !== "approved" ? `<button type="button" class="btn primary" id="approve-compliance">Approve compliance budget</button>` : ""}</div>
-    <p class="sub">New pay is checked against every minimum wage in force between ${dateText(s.window[0])} and ${dateText(s.window[1])}, including rates already announced. Anyone who would fall short gets a statutory top-up. Top-ups come from this budget, not from function heads' merit budgets.</p>
-    <dl class="figures"><div><dt>People needing a top-up</dt><dd>${fmt(s.people)}</dd></div><div><dt>Compliance budget, ${cur}</dt><dd>${compact(s.total_reporting, state.currency)}</dd></div></dl>
-    ${s.people && s.state !== "approved" ? `<p class="note warn">Approving a budget that includes any of these people, and applying the cycle, is blocked until the compliance budget is approved.${s.state === "changed" ? " Proposals changed after the last approval, so approve it again." : ""}</p>` : approvedBy ? `<p class="note">${approvedBy}</p>` : ""}
-    ${byCountry}${people}
-    <h3 class="gap-top">Warnings</h3><p class="sub">Rules marked as warnings. They are shown, not enforced.</p>${warnings}
-    <h3 class="gap-top">Gender pay gap, before and after this cycle</h3><p class="sub">Mean fixed pay gap, women against men. A rising gap means the cycle widens it.</p>${eq}</section>`;
+    <dl class="figures compact"><div><dt>Status</dt><dd class="row"><span class="sw ${stateText[0]}" aria-hidden="true">${stateText[1]}</span>${stateText[2]}</dd></div><div><dt>People</dt><dd>${fmt(s.people)}</dd></div><div><dt>Budget, ${cur}</dt><dd>${compact(s.total_reporting, state.currency)}</dd></div></dl>
+    ${s.approved && s.state === "approved" ? `<p class="note">Approved by ${esc(s.approved.by)} on ${esc(s.approved.at.slice(0, 10))}.</p>` : s.state === "changed" ? `<p class="note warn">Proposals changed after the last approval. Approve again to continue.</p>` : ""}
+    ${byCountryTable}${people}</section>
+    <section class="block"><h2>Warnings</h2><p class="sub">Shown for your judgement. They do not block approval.</p>${warn}</section>
+    <section class="block"><h2>Gender pay gap, before and after</h2><p class="sub">Mean fixed pay gap, women against men. A positive change means the cycle widens it.</p>${eq}</section>`;
 }
 
-function cycleSettings(d, locked) {
-  const c = d.cycle, cur = esc(state.currency);
+function cycleSettings(d) {
+  const c = d.cycle, locked = c.status === "applied", cur = esc(state.currency);
+  const dates = `<section class="block"><h2>Dates</h2><p class="sub">Function heads see these deadlines. Budgets still open after the proposal date are marked late.</p>
+    <div class="form-row"><label>Proposals due<input type="date" id="st-propose" value="${esc(c.stages.propose_by || "")}" ${locked ? "disabled" : ""}></label>
+      <label>Approvals due<input type="date" id="st-approve" value="${esc(c.stages.approve_by || "")}" ${locked ? "disabled" : ""}></label>${locked ? "" : `<button type="button" class="btn" id="save-stages">Save dates</button>`}</div></section>`;
+  let plan;
   if (c.kind === "salary_review") {
     const countries = Object.keys(c.country_budgets).sort();
-    const budgets = table(["Country", "Budget, % of eligible fixed payroll"], countries.map((k) => [esc(k), locked ? `${c.country_budgets[k]}%` : `<input type="number" step="0.01" min="0" max="30" data-cb="${esc(k)}" value="${c.country_budgets[k]}" aria-label="${esc(k)} budget percent">`]), 1);
-    return `<div class="grid2"><section class="block"><h2>Overall and country budgets</h2>
-      ${locked ? "" : `<div class="form-row"><label>Overall budget, ${cur}<input type="text" id="total-budget" inputmode="decimal" value="${esc(compact(d.totals.amount, state.currency))}"></label><span class="muted" id="total-hint">= ${cur} ${fmt(d.totals.amount)}</span><button type="button" class="btn" id="rescale">Rescale every budget</button></div>
-      <p class="note">Rescaling multiplies every function and country budget by the same factor, so their differences stay.</p><br>`}
-      <p class="sub">Saving a country budget resets every function budget in that country.</p>${budgets}${locked ? "" : `<p><button type="button" class="btn" id="save-budgets">Save country budgets</button></p>`}</section>
-      <section class="block"><h2>Guideline matrix</h2><p class="sub">Multiples of each country's budget percent, by rating and compa-ratio band.</p>${matrixTable(c.matrix, null, !locked)}
+    plan = `<div class="grid2"><section class="block"><h2>Budget</h2>
+      ${locked ? "" : `<div class="form-row"><label>Overall budget, ${cur}<input type="text" id="total-budget" inputmode="decimal" value="${esc(compact(d.totals.amount, state.currency))}"></label><span class="muted" id="total-hint">= ${cur} ${fmt(d.totals.amount)}</span><button type="button" class="btn" id="rescale">Rescale</button></div>
+      <p class="note">Rescaling moves every budget by the same factor, so their differences stay.</p>`}
+      <h3 class="gap-top">By country</h3><p class="sub">Saving a country resets every function budget in it.</p>
+      ${table(["Country", "% of eligible fixed payroll"], countries.map((k) => [esc(k), locked ? `${c.country_budgets[k]}%` : `<input type="number" step="0.01" min="0" max="30" data-cb="${esc(k)}" value="${c.country_budgets[k]}" aria-label="${esc(k)} budget percent">`]), 1)}
+      ${locked ? "" : `<p><button type="button" class="btn" id="save-budgets">Save country budgets</button></p>`}</section>
+      <section class="block"><h2>Guideline matrix</h2><p class="sub">Each person's guideline is their country's budget % times this multiple, by rating and position in range.</p>${matrixTable(c.matrix, null, !locked)}
       ${locked ? "" : `<p><button type="button" class="btn" id="save-matrix">Save matrix</button></p>`}</section></div>`;
+  } else {
+    const s = c.settings;
+    const factors = table(["Rating", "Multiplier"], ["5", "4", "3", "2", "1"].map((r) => [`<strong>${r}</strong>`, locked ? `${s.rating_factors[r]}x` : `<input type="number" step="0.05" min="0" max="3" data-rf="${r}" value="${s.rating_factors[r]}" aria-label="Rating ${r} multiplier">`]), 1, "matrix nosort");
+    const specific = c.kind === "bonus"
+      ? `<div class="form-row"><label>Company factor<input type="number" step="0.05" min="0" max="2" id="set-factor" value="${s.company_factor}" ${locked ? "disabled" : ""}></label>
+         <label>Performance year from<input type="date" id="set-start" value="${esc(s.period_start || "")}" ${locked ? "disabled" : ""}></label><label>to<input type="date" id="set-end" value="${esc(s.period_end || "")}" ${locked ? "disabled" : ""}></label></div>
+         <p class="note">Budgets start at company factor × target bonus. Ratings share it out through the multipliers, scaled so paying everyone at guideline uses exactly the budget. People who joined during the year are prorated. Changing the company factor resets every budget.</p>`
+      : `${table(["Grade", "Target grant, % of fixed pay"], Object.entries(s.grades).map(([g, v]) => [esc(g), locked ? `${v}%` : `<input type="number" step="1" min="1" max="200" data-lg="${esc(g)}" value="${v}" aria-label="${esc(g)} target">`]), 1, "nosort")}
+         <div class="form-row"><label>Vesting, years<input type="number" min="1" max="6" step="1" id="set-vest" value="${s.vesting_years}" ${locked ? "disabled" : ""}></label></div>
+         <p class="note">Target grant = fixed pay × grade target. Ratings share the budget through the multipliers. Grants vest in equal parts each year.</p>`;
+    plan = `<section class="block"><h2>${c.kind === "bonus" ? "Bonus plan" : "Grant plan"}</h2><div class="grid2"><div>${specific}</div><div><h3>Rating multipliers</h3>${factors}</div></div>
+      ${locked ? "" : `<p><button type="button" class="btn" id="save-settings">Save plan</button></p>`}</section>`;
   }
-  const s = c.settings;
-  const factors = table(["Rating", "Multiplier"], ["5", "4", "3", "2", "1"].map((r) => [`<strong>${r}</strong>`, locked ? `${s.rating_factors[r]}x` : `<input type="number" step="0.05" min="0" max="3" data-rf="${r}" value="${s.rating_factors[r]}" aria-label="Rating ${r} multiplier">`]), 1, "matrix");
-  const specific = c.kind === "bonus"
-    ? `<div class="form-row"><label>Company factor<input type="number" step="0.05" min="0" max="2" id="set-factor" value="${s.company_factor}" ${locked ? "disabled" : ""}></label>
-       <label>Performance year from<input type="date" id="set-start" value="${esc(s.period_start || "")}" ${locked ? "disabled" : ""}></label><label>to<input type="date" id="set-end" value="${esc(s.period_end || "")}" ${locked ? "disabled" : ""}></label></div>
-       <p class="note">Each budget starts at company factor × target bonus. Higher ratings get a bigger share of it through the multipliers, and the guideline is scaled so paying everyone at guideline uses exactly the budget. People who joined during the year get a share of their target for the months they worked. Changing the company factor resets every budget.</p>`
-    : `${table(["Grade", "Target grant, % of fixed pay"], Object.entries(s.grades).map(([g, v]) => [esc(g), locked ? `${v}%` : `<input type="number" step="1" min="1" max="200" data-lg="${esc(g)}" value="${v}" aria-label="${esc(g)} target">`]), 1)}
-       <div class="form-row"><label>Vesting, years<input type="number" min="1" max="6" step="1" id="set-vest" value="${s.vesting_years}" ${locked ? "disabled" : ""}></label></div>
-       <p class="note">Target grant = fixed pay × grade target. Higher ratings get a bigger share of the budget through the multipliers, scaled so granting everyone at guideline uses exactly the budget. Grants vest in equal parts each year after the grant date.</p>`;
-  return `<section class="block"><h2>${c.kind === "bonus" ? "Bonus plan" : "Grant plan"}</h2><div class="grid2"><div>${specific}</div><div><h3>Rating multipliers</h3>${factors}</div></div>
-    ${locked ? "" : `<p><button type="button" class="btn" id="save-settings">Save plan</button></p>`}</section>`;
+  const danger = `<section class="block danger-zone"><h2>Delete this cycle</h2><p class="sub">Removes its budgets and proposals.${c.status === "applied" ? " Pay changes it already applied stay in employee records." : ""}</p>
+    <button type="button" class="btn danger" data-delcycle="${c.id}" data-name="${esc(c.name)}" data-status="${c.status}">Delete cycle</button></section>`;
+  return dates + plan + danger;
 }
 
-async function meritHead(list, cycleId) {
+async function calibrationTab(d) {
+  const cal = await api(`/api/cycles/${d.cycle.id}/calibration?${liteQuery()}`);
+  const award = d.cycle.kind !== "salary_review", dp = award ? 0 : 2;
+  const cell = (c) => c.n ? `<span class="cal"><strong>${pct(c.avg, dp)}</strong><small>guide ${pct(c.guide, dp)}, ${plural(c.n, "person", "people")}</small></span>` : `<span class="muted">–</span>`;
+  const grid = table(["Rating", ...cal.labels.map((l) => award ? "All" : `Compa ${esc(l)}`)], cal.grid.map((r) => [`<strong>${r.rating}</strong>`, ...r.cells.map(cell)]), 1, "matrix nosort");
+  const maxAvg = Math.max(...cal.functions.map((f) => f.avg), 1);
+  const funcs = cal.functions.length ? table(["Function", "People", "Average", "Rating 5", "Rating 4", "Rating 3", "Rating 2", "Rating 1"],
+    cal.functions.map((f) => [esc(f.function), fmt(f.n), `<span class="minicell">${miniBar(f.avg, maxAvg * 1.1)}${pct(f.avg, dp)}</span>`,
+      ...["5", "4", "3", "2", "1"].map((r) => f.by_rating[r] == null ? `<span class="muted">–</span>` : pct(f.by_rating[r], dp))]), 1) : empty("No proposals here yet.");
+  const out = cal.outliers.length ? table(["Employee", "Function", "Country", "Rating", "Proposed", "Guideline", "Difference", "Comment"],
+    cal.outliers.map((o) => [empLink(o.emp_id, o.name), esc(o.function), esc(o.country), o.rating ?? "–", pct(o.pct, dp), pct(o.guideline, dp),
+      `<span class="${o.diff > 0 ? "warn-text" : "error"}">${o.diff > 0 ? "+" : ""}${o.diff.toFixed(dp)} pts</span>`, o.comment ? esc(o.comment) : `<span class="muted">No comment</span>`]), [4, 5, 6])
+    : empty(`Every proposal is within ${cal.limit} points of its guideline.`);
+  return `
+    <section class="block"><h2>Proposals against guideline</h2><p class="sub">Average proposed ${award ? "payout as % of target" : "increase"} by rating${award ? "" : " and position in range"}. Higher ratings should get more.</p>${grid}</section>
+    <section class="block"><h2>By function</h2><p class="sub">Two functions giving very different amounts to the same rating is worth a conversation.</p>${funcs}</section>
+    <section class="block"><h2>Outliers</h2><p class="sub">More than ${cal.limit} points from guideline. Check each has a reason.</p>${out}</section>`;
+}
+
+async function meritHead() {
+  const { list, cycleId } = await pickCycle();
   if (!cycleId) return `<section class="block">${empty("No budget has been allocated to you yet. The rewards team will let you know when a cycle opens.")}</section>`;
   const d = await api(`/api/cycles/${cycleId}/pools`);
   const c = d.cycle, award = c.kind !== "salary_review";
-  $("#subtitle").textContent = `${c.name}. ${c.kind === "salary_review" ? "Increases take effect" : c.kind === "bonus" ? "Paid on" : "Granted on"} ${dateText(c.effective_date)}.${c.stages.propose_by ? ` Proposals due ${dateText(c.stages.propose_by)}.` : ""}`;
-  const cards = d.pools.map((p) => `<a class="pool-card" href="#/worksheet/${cycleId}/${encodeURIComponent(p.country)}/${encodeURIComponent(p.function)}">
-      <div class="row"><h3>${esc(p.function)}, ${esc(p.country)}</h3><span class="spacer"></span>${statusBadge(p.status)}</div>
-      <p>${p.headcount} eligible people. Budget ${money(p.amount, p.currency)} (${+p.budget_pct.toFixed(2)}${BUDGET_WORD[c.kind]})</p>
-      ${budgetBar(p.spent, p.amount)}<p>${money(p.spent, p.currency)} proposed, ${p.used_pct}% used. ${p.filled} of ${p.headcount} filled in.${p.overdue ? ' <span class="error">Past the deadline.</span>' : ""}</p></a>`).join("");
+  $("#subtitle").textContent = `${c.name}. ${EFFECT_WORD[c.kind]} ${dateText(c.effective_date)}.${c.stages.propose_by ? ` Proposals due ${dateText(c.stages.propose_by)}.` : ""}`;
+  if (list.length > 1) setActions(cycleSelect(list));
+  const pools = d.pools.filter((p) => geoMatch(p.country, p.function) && (!state.pf.status || p.status === state.pf.status));
+  const todo = d.pools.filter((p) => ["not_started", "draft", "returned"].includes(p.status));
+  const cards = pools.map((p) => `<a class="pool-card" href="#/worksheet/${cycleId}/${encodeURIComponent(p.country)}/${encodeURIComponent(p.function)}">
+      <div class="row"><h3>${esc(p.country)}</h3><span class="spacer"></span>${statusBadge(p.status)}</div>
+      <p>${plural(p.headcount, "person", "people")}. Budget ${money(p.amount, p.currency)}</p>
+      ${budgetBar(p.spent, p.amount)}<p>${p.used_pct}% used. ${p.filled} of ${p.headcount} filled in.${p.overdue ? ' <span class="error">Past the deadline.</span>' : ""}</p></a>`).join("");
+  const next = c.status !== "open" ? ["This cycle is closed. Your proposals are with the rewards team."]
+    : todo.length ? [`${plural(todo.length, "budget needs", "budgets need")} your proposals${c.stages.propose_by ? ` by ${dateText(c.stages.propose_by)}` : ""}. Open a country, fill in each person, then submit.`]
+    : ["Everything is submitted. The rewards team will approve or return each budget."];
+  const filters = [...geoChips(), state.pf.status && `Status: ${POOL_STATUS.find(([k]) => k === state.pf.status)[1]}`].filter(Boolean);
   const guide = award
-    ? `<section class="block"><h2>How the guideline works</h2><p class="sub">${c.kind === "bonus" ? "Each person's guideline is a share of their target bonus" : "Each person's guideline is a share of a grant worth their grade's target of fixed pay"}, set by their rating. Paying everyone at guideline uses exactly your budget.</p>
-      ${table(["Rating", "Multiplier"], ["5", "4", "3", "2", "1"].map((r) => [`<strong>${r}</strong>`, `${c.settings.rating_factors[r]}x`]), 1, "matrix")}</section>`
-    : `<section class="block"><h2>Guideline matrix</h2><p class="sub">Suggested merit increase as a multiple of the country budget, by rating and position in range. Your worksheet shows each person's guideline in percent. Statutory top-ups are added by the rewards team and do not use your budget.</p>${matrixTable(c.matrix, null, false)}</section>`;
-  return `<section class="block"><div class="toolbar"><div class="row"><h2>Your budgets</h2>${kindBadge(c.kind)}</div>${list.length > 1 ? cycleSelect(list) : ""}</div>
-      ${stageTrack(c)}<p class="sub">One budget per country you cover. Open one to propose ${award ? (c.kind === "bonus" ? "payouts" : "grants") : "increases"}, then submit it for approval.</p>
-      ${countBar({ noun: "budget", total: d.pools.length, filterable: false, notes: [`${plural(d.pools.reduce((s, p) => s + p.headcount, 0), "eligible person", "eligible people")}, ${fmt(d.pools.reduce((s, p) => s + p.filled, 0))} filled in so far.`] })}
-      <div class="pool-cards">${cards}</div></section>${guide}`;
+    ? `<details class="howto"><summary>How the guideline works</summary><p>Each person's guideline is a share of their ${c.kind === "bonus" ? "target bonus" : "target grant"}, set by their rating. Paying everyone at guideline uses exactly your budget.</p>${table(["Rating", "Multiplier"], ["5", "4", "3", "2", "1"].map((r) => [`<strong>${r}</strong>`, `${c.settings.rating_factors[r]}x`]), 1, "matrix nosort")}</details>`
+    : `<details class="howto"><summary>How the guideline works</summary><p>Suggested merit increase as a multiple of the country budget, by rating and position in range. Statutory top-ups are added by the rewards team and do not use your budget.</p>${matrixTable(c.matrix, null, false)}</details>`;
+  return `<section class="cycle-head">${stageTrack(c)}<div class="next"><p><strong>Next step.</strong> ${next[0]}</p></div></section>
+    <section class="block">${countBar({ noun: "budget", total: pools.length, all: d.pools.length, filters, clear: "view", notes: [`${plural(pools.reduce((s, p) => s + p.headcount, 0), "eligible person", "eligible people")}.`] })}
+      ${pools.length ? `<div class="pool-cards">${cards}</div>` : empty("No budgets match these filters.")}</section>${guide}`;
 }
 
-function newCycleForm() {
+async function newCycleView() {
+  setActions(`<a class="btn ghost" href="#/merit">Cancel</a>`);
   const nc = state.nc, kind = nc.kind || "salary_review";
   const modes = [["total", "Total amount"], ["flat", "Same % everywhere"], ["country", "% by country"]];
-  const kinds = [["salary_review", "Salary review"], ["bonus", "Bonus"], ["lti", "Long-term incentive"]];
-  const effLabel = { salary_review: "Increases take effect", bonus: "Payout date", lti: "Grant date" }[kind];
-  return `<section class="block" id="nc"><h2>New cycle</h2>
-    <div class="seg" role="group" aria-label="Cycle type">${kinds.map(([k, l]) => `<button type="button" data-nckind="${k}" class="${kind === k ? "on" : ""}" aria-pressed="${kind === k}">${l}</button>`).join("")}</div><br><br>
-    <p class="sub">${kind === "salary_review" ? "The budget is a share of eligible fixed payroll. Every function in a country gets that country's percent, and you can fine-tune each function later."
-      : kind === "bonus" ? "The budget is a share of everyone's target bonus, from the variable pay in the employee file. 100% funds everyone at target."
-      : "Grants go to the grades in the grant plan. The budget is a share of each person's target grant, 100% by default."}</p>
-    <div class="form-row"><label>Name<input id="nc-name" value="${esc(nc.name)}" placeholder="${{ salary_review: "Annual review 2028", bonus: "Annual bonus 2027-28", lti: "Long-term incentive grant 2027" }[kind]}"></label><label>${effLabel}<input type="date" id="nc-eff" value="${esc(nc.eff)}"></label>
-      <label>Eligible if joined on or before<input type="date" id="nc-cut" value="${esc(nc.cutoff)}"></label></div>
-    <div class="form-row"><label>Proposals due<input type="date" id="nc-propose" value="${esc(nc.propose_by || "")}"></label><label>Approvals due<input type="date" id="nc-approve" value="${esc(nc.approve_by || "")}"></label>
-      ${kind === "bonus" ? `<label>Company factor<input type="number" id="nc-factor" min="0" max="2" step="0.05" value="${nc.factor ?? 1}"></label><label>Performance year from<input type="date" id="nc-pstart" value="${esc(nc.pstart || "")}"></label><label>to<input type="date" id="nc-pend" value="${esc(nc.pend || "")}"></label>` : ""}</div><br>
-    ${kind === "salary_review" ? `<h3>How to set the budget</h3><br><div class="seg" role="group" aria-label="Budget method">${modes.map(([k, l]) => `<button type="button" data-ncmode="${k}" class="${nc.mode === k ? "on" : ""}" aria-pressed="${nc.mode === k}">${l}</button>`).join("")}</div><br><br>
-    <div class="form-row">${nc.mode === "total" ? `<label>Total budget, ${esc(state.currency)}<input type="text" id="nc-total" inputmode="decimal" value="${nc.total ? esc(compact(nc.total, state.currency)) : ""}"></label><span class="muted" id="nc-total-hint">${nc.total ? `= ${esc(state.currency)} ${fmt(nc.total)}` : ""}</span><p class="note">Country percents are scaled from the defaults so they add up to this total.</p>`
-      : nc.mode === "flat" ? `<label>Budget for every country, % of payroll<input type="number" id="nc-flat" min="0" max="30" step="0.1" value="${nc.flat}"></label>` : `<p class="note">Set the percent for each country in the table.</p>`}</div>` : ""}
-    <div id="nc-preview">${empty("Loading eligible people")}</div>
-    <p class="error" id="nc-error"></p><div class="row"><button type="button" class="btn primary" id="nc-go">Create cycle as draft</button><button type="button" class="btn" id="nc-cancel">Cancel</button></div></section>`;
+  const kinds = [["salary_review", "Salary review", "Merit, promotions and market corrections"], ["bonus", "Bonus", "Annual or variable pay against target"], ["lti", "Long-term incentive", "Grants that vest over several years"]];
+  const effLabel = EFFECT_WORD[kind];
+  return `<ol class="wizard">
+    <li class="block"><h2>Choose the type</h2><div class="choice" role="radiogroup" aria-label="Cycle type">${kinds.map(([k, l, s]) => `<button type="button" role="radio" data-nckind="${k}" aria-checked="${kind === k}" class="${kind === k ? "on" : ""}"><b>${l}</b><span>${s}</span></button>`).join("")}</div></li>
+    <li class="block"><h2>Name and dates</h2>
+      <div class="form-row"><label>Name<input id="nc-name" value="${esc(nc.name)}" placeholder="${{ salary_review: "Annual review 2028", bonus: "Annual bonus 2027-28", lti: "Long-term incentive grant 2027" }[kind]}"></label><label>${effLabel}<input type="date" id="nc-eff" value="${esc(nc.eff)}"></label>
+        <label>Eligible if joined by<input type="date" id="nc-cut" value="${esc(nc.cutoff)}"></label></div>
+      <div class="form-row"><label>Proposals due<input type="date" id="nc-propose" value="${esc(nc.propose_by || "")}"></label><label>Approvals due<input type="date" id="nc-approve" value="${esc(nc.approve_by || "")}"></label>
+        ${kind === "bonus" ? `<label>Performance year from<input type="date" id="nc-pstart" value="${esc(nc.pstart || "")}"></label><label>to<input type="date" id="nc-pend" value="${esc(nc.pend || "")}"></label>` : ""}</div></li>
+    <li class="block"><h2>Set the budget</h2>
+      <p class="sub">${kind === "salary_review" ? "A share of eligible fixed payroll. Every function in a country starts with that country's percent; you can fine-tune later."
+        : kind === "bonus" ? "A share of everyone's target bonus. The company factor sets it: 1.0 funds everyone at target." : "A share of each person's target grant, 100% by default."}</p>
+      ${kind === "salary_review" ? `<div class="seg" role="group" aria-label="Budget method">${modes.map(([k, l]) => `<button type="button" data-ncmode="${k}" class="${nc.mode === k ? "on" : ""}" aria-pressed="${nc.mode === k}">${l}</button>`).join("")}</div>
+      <div class="form-row gap-top">${nc.mode === "total" ? `<label>Total budget, ${esc(state.currency)}<input type="text" id="nc-total" inputmode="decimal" value="${nc.total ? esc(compact(nc.total, state.currency)) : ""}"></label><span class="muted" id="nc-total-hint">${nc.total ? `= ${esc(state.currency)} ${fmt(nc.total)}` : ""}</span>`
+        : nc.mode === "flat" ? `<label>Every country, % of payroll<input type="number" id="nc-flat" min="0" max="30" step="0.1" value="${nc.flat}"></label>` : `<p class="note">Set each country's percent in the table.</p>`}</div>`
+        : kind === "bonus" ? `<div class="form-row"><label>Company factor<input type="number" id="nc-factor" min="0" max="2" step="0.05" value="${nc.factor ?? 1}"></label></div>` : ""}
+      <div id="nc-preview" class="gap-top">${empty("Loading eligible people")}</div></li></ol>
+    <div class="wizard-foot"><p class="error" id="nc-error"></p><p class="muted">The cycle is created as a draft. Nobody else sees it until you open it.</p><button type="button" class="btn primary" id="nc-go">Create draft cycle</button></div>`;
 }
 
 function ncPercents() {
@@ -969,12 +1100,12 @@ function drawNcPreview() {
   const box = $("#nc-preview");
   const rows = state.nc.preview?.countries;
   if (!box || !rows) return;
-  const kind = state.nc.kind || "salary_review", salary = kind === "salary_review";
+  const salary = (state.nc.kind || "salary_review") === "salary_review";
   const pcts = ncPercents(), cur = state.nc.preview.currency;
   box.innerHTML = table(["Country", "Eligible people", salary ? "Eligible payroll" : "Total target", "Budget %", "Budget", `Budget, ${esc(cur)}`], rows.map((r) => [
     esc(r.country), fmt(r.headcount), money(r.payroll, r.currency),
     salary && state.nc.mode === "country" ? `<input type="number" step="0.1" min="0" max="30" data-ncpct="${esc(r.country)}" value="${pcts[r.country]}" aria-label="${esc(r.country)} budget percent">` : `<span data-ncv="${esc(r.country)}"></span>`,
-    `<span data-ncl="${esc(r.country)}"></span>`, `<span data-ncr="${esc(r.country)}"></span>`]), 1) + `<p class="sentence">Total budget <strong id="nc-sum"></strong> across ${fmt(rows.reduce((s, r) => s + r.headcount, 0))} eligible people.</p>`;
+    `<span data-ncl="${esc(r.country)}"></span>`, `<span data-ncr="${esc(r.country)}"></span>`]), 1, "nosort") + `<p class="sentence">Total budget <strong id="nc-sum"></strong> for ${plural(rows.reduce((s, r) => s + r.headcount, 0), "eligible person", "eligible people")}.</p>`;
   updateNc();
 }
 
@@ -999,19 +1130,20 @@ async function loadNcPreview() {
   if (!nc.cutoff) return;
   nc.preview = await api(`/api/cycles/preview?cutoff=${nc.cutoff}&currency=${state.currency}&kind=${kind}${kind === "bonus" ? `&company_factor=${Number(nc.factor ?? 1)}` : ""}`);
   if (nc.total == null) nc.total = Math.round(nc.preview.countries.reduce((s, r) => s + (r.default_pct * r.payroll_reporting) / 100, 0));
+  const box = $("#nc-total");
+  if (box && !box.value) { box.value = compact(nc.total, state.currency); amountHint(box, "#nc-total-hint"); }
   drawNcPreview();
 }
 
-after.merit = () => {
-  $("#cycle-pick")?.addEventListener("change", (e) => { state.cycleId = Number(e.target.value); render(); });
-  $("#nc-toggle")?.addEventListener("click", () => { state.newCycle = true; render(); });
-  if (state.newCycle && $("#nc")) loadNcPreview().catch((err) => toast(err.message));
+after.newcycle = () => loadNcPreview().catch((err) => toast(err.message));
+after.merit = () => $("#cycle-pick")?.addEventListener("change", (e) => { state.cycleId = Number(e.target.value); render(); });
+after.cycle = () => {
   $("#save-pools")?.addEventListener("click", async () => {
     const changes = {};
     $$("[data-bpct]").forEach((i) => { if (i.value !== i.defaultValue) (changes[i.dataset.bpct] ||= {}).budget_pct = Number(i.value); });
     $$("[data-owner]").forEach((s) => { const orig = [...s.options].find((o) => o.defaultSelected)?.value ?? ""; if (s.value !== orig) (changes[s.dataset.owner] ||= {}).owner = s.value; });
     const body = Object.entries(changes).map(([k, v]) => { const [country, fn] = k.split("|"); return { country, function: fn, ...v }; });
-    if (!body.length) return toast("No budget changes to save");
+    if (!body.length) return toast("No changes to save");
     try { await send(`/api/cycles/${state.cycleId}/pools`, "PUT", body); toast(`${body.length} budget${body.length > 1 ? "s" : ""} saved`); render(); } catch (err) { toast(err.message); }
   });
   $("#save-matrix")?.addEventListener("click", async () => {
@@ -1042,7 +1174,7 @@ after.merit = () => {
     try { await send(`/api/cycles/${state.cycleId}`, "PUT", { total_budget: parseAmount($("#total-budget").value), currency: state.currency }); toast("Every budget rescaled"); render(); } catch (err) { toast(err.message); }
   });
   $("#apply-cycle")?.addEventListener("click", async () => {
-    const typed = window.prompt("This writes approved changes into employee pay, pay history or award records, and cannot be undone here. Type APPLY to continue.");
+    const typed = window.prompt("This writes approved changes into pay records and cannot be undone here. Type APPLY to continue.");
     if (typed !== "APPLY") return toast("Not applied");
     try { const r = await send(`/api/cycles/${state.cycleId}/apply`, "POST", { confirm: "APPLY" }); toast(`Applied for ${r.applied} people`); render(); } catch (err) { toast(err.message); }
   });
@@ -1077,13 +1209,13 @@ async function worksheet(cycleId, country, fn) {
     (admin && st === "submitted" && d.cycle.status === "open" ? `<button type="button" class="btn primary" data-pact="approve" data-pool="${esc(country)}|${esc(fn)}">Approve</button><button type="button" class="btn" data-pact="return" data-pool="${esc(country)}|${esc(fn)}">Return</button>` : "");
   const opts = (field) => [...new Set(d.rows.map((r) => String(r[field] ?? "")))].sort();
   const w = state.ws;
-  const pick = (id, name, values, all) => `<label>${name}<select data-wsf="${id}">${[["", all], ...values.map((v) => [v, v])].map(([v, l]) => `<option value="${esc(v)}" ${w[id] === v ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></label>`;
-  const filters = `<div class="controls ws-filters"><label>Search<input type="search" id="ws-q" value="${esc(w.q)}" placeholder="Name, ID or title"></label>
-      ${pick("grade", "Grade", opts("grade"), "All")}${pick("bu", "BU", opts("bu"), "All")}${pick("location", "Location", opts("location"), "All")}${pick("rating", "Rating", opts("rating"), "All")}
-      <span class="sep"></span><label>Show<select data-wsf="show">${(award ? AWARD_SHOW : SHOW).map(([v, l]) => `<option value="${v}" ${w.show === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
-      <label>Group by<select data-wsf="group">${GROUPS.map(([v, l]) => `<option value="${v}" ${w.group === v ? "selected" : ""}>${l}</option>`).join("")}</select></label></div>`;
-  return `<p><a href="#/merit">Back to ${admin ? "pay cycles" : "my budgets"}</a></p>
-    <div class="sticky"><section class="block"><div class="toolbar"><div class="row"><h2>Budget</h2>${statusBadge(st)}<span class="muted" id="dirty"></span></div><div class="row">${buttons}</div></div>
+  const pick = (id, name, values) => pill(`data-wsf="${id}"`, name, w[id], values);
+  const filters = `<div class="fbar ws-filters"><div class="fbar-main"><label class="pill search"><span>Search</span><input type="search" id="ws-q" value="${esc(w.q)}" placeholder="Name, ID or title"></label>
+      ${pick("grade", "Grade", opts("grade"))}${pick("bu", "BU", opts("bu"))}${pick("location", "Location", opts("location"))}${pick("rating", "Rating", opts("rating"))}
+      ${pill('data-wsf="show"', "Show", w.show, (award ? AWARD_SHOW : SHOW).filter(([v]) => v), (award ? AWARD_SHOW : SHOW)[0][1])}</div>
+      <div class="fbar-view">${pill('data-wsf="group"', "Group by", w.group, GROUPS.filter(([v]) => v), GROUPS.find(([v]) => !v)?.[1] ?? null)}</div></div>`;
+  setActions(`<a class="btn ghost" href="${admin ? `#/cycle/${cycleId}/budgets` : "#/merit"}">${admin ? "Back to budgets" : "My budgets"}</a>`);
+  return `<div class="sticky"><section class="block"><div class="toolbar"><div class="row"><h2>Budget</h2>${statusBadge(st)}<span class="muted" id="dirty"></span></div><div class="row">${buttons}</div></div>
       <dl class="figures compact"><div><dt>Budget, ${esc(cur)}</dt><dd>${nf(cur).format(d.pool.amount)} <small>${+d.pool.budget_pct.toFixed(2)}%${award ? " of target" : ""}</small></dd></div><div><dt>Proposed</dt><dd id="ws-spent"></dd></div>
       <div><dt>Remaining</dt><dd id="ws-left"></dd></div><div><dt>${award ? "Average, % of target" : "Average increase"}</dt><dd id="ws-avg"></dd></div>
       <div><dt>${award ? "People with nothing" : "Statutory top-ups"}</dt><dd id="ws-promo"></dd></div></dl><div id="ws-bar"></div>
@@ -1263,16 +1395,16 @@ async function dataView() {
   const u = meta.user;
   const scope = admin ? "You see everything." : `Only data in your scope (${[u.country, u.bu, u.function].filter(Boolean).join(", ")}) is included.`;
   const files = [
-    ["paylens_base_data.zip", "Everything below, in one file", "all"],
+    ["payfair_base_data.zip", "Everything below, in one file", "all"],
     ["employees.csv", "One row per person, exactly as stored. Uses the import template columns, so you can edit it and import it again."],
     ["pay_history.csv", "Every hire, annual revision, promotion and correction, with pay before and after."],
     ["pay_ranges.csv", "Uploaded minimum, midpoint and maximum by country, BU and grade."],
-    ["modelled_ranges.csv", "Ranges PayLens builds from the pay line, used wherever no range is uploaded."],
+    ["modelled_ranges.csv", "Ranges PayFair builds from the pay line, used wherever no range is uploaded."],
     ["role_profiles.csv", "Job description, overview and factor levels for every scored role. Same columns as the roles import."],
     ["exchange_rates.csv", "Rupees per unit of each currency, used for reporting totals."],
     ["statutory_rules.json", "Every statutory rule with its dates and source."],
   ];
-  let html = `<section class="block"><h2>Download the data PayLens is using</h2><p class="sub">Files hold the stored data before any screen filters are applied. ${esc(scope)} Each download is recorded in the audit log.</p>
+  let html = `<section class="block"><h2>Download the data PayFair is using</h2><p class="sub">Files hold the stored data before any screen filters are applied. ${esc(scope)} Each download is recorded in the audit log.</p>
     <ul class="downloads">${files.map(([f, d, c]) => `<li class="${c || ""}"><a href="/api/download/${f}" download>${f}</a><span>${esc(d)}</span></li>`).join("")}</ul></section>`;
   if (!admin) return html;
   const log = await api("/api/audit");
@@ -1293,7 +1425,7 @@ async function previewImport(file) {
   const form = new FormData();
   form.append("file", file);
   const p = await api("/api/import/preview", { method: "POST", body: form });
-  $("#mapping").innerHTML = `<h3>${p.rows} rows found. Check how your columns match.</h3>${table(["PayLens field", "Your column"], p.fields.map((f) => [
+  $("#mapping").innerHTML = `<h3>${p.rows} rows found. Check how your columns match.</h3>${table(["PayFair field", "Your column"], p.fields.map((f) => [
     `${f.name}${f.required ? ' <span class="muted">required</span>' : ""}`,
     `<select data-field="${f.name}"><option value="">Not provided</option>${p.headers.map((h) => `<option value="${esc(h)}" ${p.mapping[f.name] === h ? "selected" : ""}>${esc(h)}</option>`).join("")}</select>`]), 99, "nosort")}
     <div class="toolbar"><select id="mode" aria-label="Import mode"><option value="upsert">Add or update by employee ID</option><option value="replace">Replace all employees</option></select>
@@ -1308,7 +1440,7 @@ async function previewImport(file) {
     try {
       const r = await api("/api/import/commit", { method: "POST", body });
       $("#import-result").innerHTML = `<p>${r.imported} imported. ${r.rejected} rejected${r.rejected && !r.imported ? ", so nothing was replaced. Fix these rows and import again" : ""}.</p>${r.errors.length ? table(["Line", "Problem"], r.errors.map((e) => [e.line, esc(e.problems.join("; "))])) : ""}
-        ${r.imported ? `<p><a class="btn primary" href="#/readiness">Next: check what PayLens still needs</a></p>` : ""}`;
+        ${r.imported ? `<p><a class="btn primary" href="#/readiness">Next: check what PayFair still needs</a></p>` : ""}`;
     } catch (err) { $("#import-result").innerHTML = `<p class="error">${esc(err.message)}</p>`; }
   };
 }
@@ -1367,8 +1499,8 @@ $("#login-form").addEventListener("submit", async (e) => {
 window.addEventListener("hashchange", () => { if (meta) render(); });
 
 document.addEventListener("click", async (e) => {
-  const opener = e.target.closest("[data-opencycle]");
-  if (opener) { state.cycleId = Number(opener.dataset.opencycle); state.newCycle = false; }
+  const setter = e.target.closest("[data-set]");
+  if (setter) { const [path, ...v] = setter.dataset.set.split(":"); setPath(path, v.join(":")); }
   const row = e.target.closest("tr[data-href]");
   if (row && !e.target.closest("a,button,input,select,summary,details")) { location.hash = row.dataset.href; return; }
   const t = e.target.closest("button");
@@ -1379,7 +1511,7 @@ document.addEventListener("click", async (e) => {
   if (t.dataset.csort) { const c = state.cases; c.desc = c.sort === t.dataset.csort ? !c.desc : t.dataset.csort === "cost"; c.sort = t.dataset.csort; c.page = 1; render(); return; }
   if (t.dataset.wssort) { const w = state.ws; w.desc = w.sort === t.dataset.wssort ? !w.desc : !["name", "grade", "gender", "comment"].includes(t.dataset.wssort); w.sort = t.dataset.wssort; drawSheet(); return; }
   if (t.dataset.pmc) { state.pmCountry = t.dataset.pmc; render(); return; }
-  if (t.dataset.rstatus !== undefined) { state.req.status = t.dataset.rstatus; render(); return; }
+  if (t.id === "more-filters") { state.moreFilters = true; drawControls(route().view); return; }
   if (t.dataset.rdecide) {
     const note = $(`[data-rnote="${t.dataset.rid}"]`)?.value || "";
     try { await send(`/api/requests/${t.dataset.rid}/decide`, "POST", { decision: t.dataset.rdecide, note }); toast(t.dataset.rdecide === "approve" ? "Approved and written to pay history" : "Rejected"); render(); } catch (err) { toast(err.message); }
@@ -1394,11 +1526,8 @@ document.addEventListener("click", async (e) => {
   if (t.dataset.ccat !== undefined) { state.cases.category = t.dataset.ccat; state.cases.type = ""; state.cases.page = 1; render(); }
   if (t.dataset.csev !== undefined) { state.cases.severity = t.dataset.csev; state.cases.page = 1; render(); }
   if (t.dataset.ctype !== undefined) { state.cases.type = state.cases.type === t.dataset.ctype ? "" : t.dataset.ctype; state.cases.page = 1; render(); }
-  if (t.dataset.fn) { state.poolFunction = t.dataset.fn; render(); }
-  if (t.dataset.cycle) { state.cycleId = Number(t.dataset.cycle); state.newCycle = false; render(); }
   if (t.dataset.ncmode) { state.nc.mode = t.dataset.ncmode; render(); }
   if (t.dataset.nckind) { state.nc.kind = t.dataset.nckind; state.nc.preview = null; state.nc.total = null; render(); }
-  if (t.id === "nc-cancel") { state.newCycle = false; render(); }
   if (t.id === "nc-go") {
     const nc = state.nc;
     if ($("#nc-error").textContent) return;
@@ -1409,8 +1538,8 @@ document.addEventListener("click", async (e) => {
       const r = await send("/api/cycles", "POST", { name: nc.name, effective_date: nc.eff, eligibility_cutoff: nc.cutoff, kind, settings,
         stages: { propose_by: nc.propose_by || "", approve_by: nc.approve_by || "" },
         country_budgets: Object.fromEntries(Object.entries(pcts).map(([k, v]) => [k, Math.round(v * 100) / 100])) });
-      state.cycleId = r.id; state.newCycle = false; state.nc = { ...nc, name: "", eff: "", total: null, preview: null };
-      toast("Cycle created as a draft. Open it when budgets look right."); render();
+      state.cycleId = r.id; state.nc = { ...nc, name: "", eff: "", total: null, preview: null };
+      toast("Draft created. Open it to function heads when the budgets look right."); location.hash = `#/cycle/${r.id}`;
     } catch (err) { $("#nc-error").textContent = err.message; }
   }
   if (t.dataset.delcycle) {
@@ -1420,7 +1549,7 @@ document.addEventListener("click", async (e) => {
     try {
       await send(`/api/cycles/${t.dataset.delcycle}/delete`, "POST", { confirm: "DELETE" });
       if (state.cycleId === Number(t.dataset.delcycle)) state.cycleId = null;
-      toast(`${t.dataset.name} deleted`); render();
+      toast(`${t.dataset.name} deleted`); location.hash = "#/merit";
     } catch (err) { toast(err.message); }
   }
   if (t.dataset.cpage) { state.cases.page += Number(t.dataset.cpage); render(); }
@@ -1459,11 +1588,13 @@ document.addEventListener("input", (e) => {
   }
   if (el.id === "total-budget") amountHint(el, "#total-hint");
   if (el.dataset.ncpct) { state.nc.pcts[el.dataset.ncpct] = el.value; updateNc(); }
+  if (el.dataset.lfq) { clearTimeout(searchTimer); searchTimer = setTimeout(() => { setPath(el.dataset.lfq, el.value); render(); }, 300); }
   if (e.target.id === "emp-q") { clearTimeout(searchTimer); searchTimer = setTimeout(() => { state.emp.q = e.target.value; state.emp.page = 1; refreshEmployees(); }, 250); }
 });
 
 document.addEventListener("change", async (e) => {
   const t = e.target;
+  if (t.dataset.lf) { setPath(t.dataset.lf, t.value); render(); return; }
   if (t.dataset.key) { state[t.dataset.key] = t.value; if (GLOBAL_FILTERS.includes(t.dataset.key)) { fillParents(t.dataset.key); reconcileFilters(); } state.page = 1; state.emp.page = 1; state.cases.page = 1; render(); }
   if (t.id === "emp-flagged") { state.emp.flagged = t.checked; state.emp.page = 1; refreshEmployees(); }
   if (t.id === "dimension") { state.dimension = t.value; render(); }
@@ -1554,7 +1685,7 @@ async function rolesView() {
     <section class="block"><div class="toolbar"><div class="controls"><label>Search<input type="search" id="roles-q" value="${esc(s.q)}" placeholder="Role title"></label>
       <label>Function<select id="roles-fn"><option value="">All</option>${fns.map((f) => `<option ${s.fn === f ? "selected" : ""}>${esc(f)}</option>`).join("")}</select></label></div>
       <div class="seg" role="group" aria-label="Show">${shows.map(([k, l]) => `<button type="button" data-rshow="${k}" class="${s.show === k ? "on" : ""}" aria-pressed="${s.show === k}">${l}</button>`).join("")}</div></div>
-      <p class="sub">A role is a job title in your employee data. Scoring it tells PayLens what the job is worth, independent of what the person in it is paid. Unscored roles use the midpoint of their current grade.</p>${bar}${list}${method}</section>${importer}`;
+      <p class="sub">A role is a job title in your employee data. Scoring it tells PayFair what the job is worth, independent of what the person in it is paid. Unscored roles use the midpoint of their current grade.</p>${bar}${list}${method}</section>${importer}`;
 }
 
 after.roles = () => {
@@ -1586,7 +1717,7 @@ async function roleView(name) {
       <label class="stack">Job description<textarea id="role-jd" rows="7" maxlength="8000" ${ed ? "" : "readonly"}>${esc(p.jd || "")}</textarea></label>
       <label class="stack">Profile overview<textarea id="role-ov" rows="4" maxlength="4000" ${ed ? "" : "readonly"} placeholder="Typical background, qualifications, reporting line">${esc(p.overview || "")}</textarea></label>
       ${ed ? `<div class="toolbar"><span class="muted" id="role-saved">${p.evaluated_by ? `Last saved by ${esc(p.evaluated_by)}, ${esc(p.updated_at || "")} UTC` : "Not saved yet"}</span><button type="button" class="btn primary" id="save-role">Save role</button></div>` : ""}</section></div>
-    <section class="block"><h2>Who holds this role</h2><p class="sub">The pay line column shows what PayLens predicts for this role's points in each country, using the average mix of function and location there.</p>
+    <section class="block"><h2>Who holds this role</h2><p class="sub">The pay line column shows what PayFair predicts for this role's points in each country, using the average mix of function and location there.</p>
       ${countBar({ noun: "person", nouns: "people", total: d.headcount, filterable: false, notes: [`Split into ${plural(d.spread.length, "country and grade group")} below.`] })}${spread}</section>`;
 }
 
@@ -1624,10 +1755,10 @@ function payChart(d) {
   let s = "";
   const ticks = [];
   for (let k = Math.floor(Math.log10(lo)); k <= Math.ceil(Math.log10(hi)); k++) [1, 2, 5].forEach((m) => { const v = m * 10 ** k; if (v >= lo && v <= hi) ticks.push(v); });
-  ticks.forEach((v) => { s += `<line x1="${L}" x2="${R}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}" stroke="#E7EBF0"/><text x="${L - 8}" y="${(y(v) + 4).toFixed(1)}" text-anchor="end">${esc(compact(v, cur))}</text>`; });
+  ticks.forEach((v) => { s += `<line x1="${L}" x2="${R}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}" stroke="#EBF0ED"/><text x="${L - 8}" y="${(y(v) + 4).toFixed(1)}" text-anchor="end">${esc(compact(v, cur))}</text>`; });
   d.grades.forEach((g) => {
     const st = d.structure.find((r) => r.grade === g.grade), x0 = x(Math.max(xs[0], g.min || xs[0])), x1 = x(Math.min(xs[1], g.max));
-    s += `<rect x="${(x0 + 1).toFixed(1)}" y="${y(st.model.max).toFixed(1)}" width="${(x1 - x0 - 2).toFixed(1)}" height="${(y(st.model.min) - y(st.model.max)).toFixed(1)}" fill="#E8EBFA" data-tip="${esc(`${g.grade} modelled range: ${compact(st.model.min, cur)} to ${compact(st.model.max, cur)}, mid ${compact(st.model.mid, cur)}`)}"/>`;
+    s += `<rect x="${(x0 + 1).toFixed(1)}" y="${y(st.model.max).toFixed(1)}" width="${(x1 - x0 - 2).toFixed(1)}" height="${(y(st.model.min) - y(st.model.max)).toFixed(1)}" fill="#E7F3EE" data-tip="${esc(`${g.grade} modelled range: ${compact(st.model.min, cur)} to ${compact(st.model.max, cur)}, mid ${compact(st.model.mid, cur)}`)}"/>`;
     s += `<text x="${((x0 + x1) / 2).toFixed(1)}" y="${B + 34}" text-anchor="middle" class="strong">${esc(g.grade)}</text>`;
     if (st.uploaded) s += `<line x1="${(x0 + 6).toFixed(1)}" x2="${(x1 - 6).toFixed(1)}" y1="${y(st.uploaded.mid).toFixed(1)}" y2="${y(st.uploaded.mid).toFixed(1)}" stroke="#F47230" stroke-width="2.5" stroke-dasharray="6 4" data-tip="${esc(`${g.grade} uploaded midpoint ${compact(st.uploaded.mid, cur)}, ${st.gap > 0 ? "+" : ""}${st.gap}% vs the pay line`)}"/>`;
   });
@@ -1636,11 +1767,11 @@ function payChart(d) {
     const jitter = p.evaluated ? 1 : 1 + (((i * 37) % 21) - 10) / 250;
     const cx = x(Math.min(xs[1], Math.max(xs[0], p.points * jitter))), cy = y(p.fixed);
     const tip = `${p.emp_id ? p.emp_id + ", " : ""}${p.grade} ${p.function}: ${p.points} points${p.evaluated ? "" : " (estimated from grade)"}, pays ${compact(p.fixed, cur)}${p.z != null ? `, ${p.z > 0 ? "+" : ""}${p.z} standard errors from the line` : ""}`;
-    s += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="3.5" fill="${p.evaluated ? "#257DE0" : "#A9B2BE"}" fill-opacity="0.65" data-tip="${esc(tip)}"/>`;
+    s += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="3.5" fill="${p.evaluated ? "#257DE0" : "#A9B4AF"}" fill-opacity="0.65" data-tip="${esc(tip)}"/>`;
   });
-  s += `<polyline points="${d.line.filter((l) => l.points >= xs[0] && l.points <= xs[1]).map((l) => `${x(l.points).toFixed(1)},${y(l.pay).toFixed(1)}`).join(" ")}" fill="none" stroke="#2D3FBF" stroke-width="2.5"/>`;
+  s += `<polyline points="${d.line.filter((l) => l.points >= xs[0] && l.points <= xs[1]).map((l) => `${x(l.points).toFixed(1)},${y(l.pay).toFixed(1)}`).join(" ")}" fill="none" stroke="#0E6B50" stroke-width="2.5"/>`;
   s += `<text x="${(L + R) / 2}" y="${H - 2}" text-anchor="middle">Role worth, points</text>`;
-  const legend = [["dot", "#257DE0", "Person in a scored role"], ["dot", "#A9B2BE", "Points estimated from grade"], ["line", "#2D3FBF", "Pay line"], ["box", "#E8EBFA", "Modelled range"], ["dash", "#F47230", "Uploaded midpoint"]];
+  const legend = [["dot", "#257DE0", "Person in a scored role"], ["dot", "#A9B4AF", "Points estimated from grade"], ["line", "#0E6B50", "Pay line"], ["box", "#E7F3EE", "Modelled range"], ["dash", "#F47230", "Uploaded midpoint"]];
   return `<div class="legend">${legend.map(([k, c, l]) => `<span><svg width="18" height="10" aria-hidden="true">${k === "dot" ? `<circle cx="9" cy="5" r="4" fill="${c}"/>` : k === "box" ? `<rect width="18" height="10" fill="${c}"/>` : `<line x1="0" x2="18" y1="5" y2="5" stroke="${c}" stroke-width="2.5" ${k === "dash" ? 'stroke-dasharray="5 3"' : ""}/>`}</svg>${l}</span>`).join("")}</div>
     <svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Fixed pay against role points for ${esc(d.country)}, with the fitted pay line and grade ranges">${s}</svg>`;
 }
@@ -1664,7 +1795,7 @@ async function payModelView() {
     r.uploaded ? nf(cur).format(r.uploaded.mid) : "–",
     r.gap == null ? "–" : Math.abs(r.gap) > x.gap_limit ? `<span class="row"><span class="sw warning" aria-hidden="true">!</span>${r.gap > 0 ? "+" : ""}${r.gap}%</span>` : `${r.gap > 0 ? "+" : ""}${r.gap}%`,
     r.uploaded ? "Uploaded" : "Modelled"]), 1);
-  return `<section class="block"><h2>Pay line by country</h2><p class="sub">For each country PayLens fits log fixed pay against log role points, function and location, after trimming people more than 2.5 typical errors off the line. R² is the share of pay differences the line explains. Pick a country to see its detail.</p>${cbar}${countries}</section>
+  return `<section class="block"><h2>Pay line by country</h2><p class="sub">For each country PayFair fits log fixed pay against log role points, function and location, after trimming people more than 2.5 typical errors off the line. R² is the share of pay differences the line explains. Pick a country to see its detail.</p>${cbar}${countries}</section>
     <section class="block"><div class="toolbar"><h2>${esc(x.country)}</h2><span class="muted">${s.used} of ${s.n} people used${s.outliers ? `, ${s.outliers} trimmed as outliers` : ""}. ${s.estimated_points} have points estimated from their grade.</span></div>
       <p class="sentence">The line explains <strong>${Math.round(s.r2 * 100)}%</strong> of pay differences. A role worth 10% more points pays about <strong>${s.per_10pct_points}%</strong> more. Most people sit within <strong>±${Math.round(100 * (Math.exp(s.sd) - 1))}%</strong> of the line.</p>
       ${payChart(x)}<p class="note">Both axes use a log scale, so equal distances are equal percentages. Hover a dot or a range for detail.</p></section>
@@ -1680,112 +1811,114 @@ function stageTrack(c) {
   const at = STAGE_STEPS.findIndex(([s]) => s === c.stage);
   return `<ol class="stages" aria-label="Cycle stage: ${esc(c.stage)}">${STAGE_STEPS.map(([s, key], i) => {
     const when = key === "effective" ? c.effective_date : key ? c.stages?.[key] : null;
-    const label = key === "effective" ? (c.kind === "salary_review" ? "Takes effect" : c.kind === "bonus" ? "Paid" : "Granted") : key ? "Due" : "";
-    return `<li class="${i < at ? "done" : i === at ? "now" : ""}"${i === at ? ' aria-current="step"' : ""}><span class="dot" aria-hidden="true"></span><b>${esc(s)}</b>${when ? `<small>${label} ${dateText(when)}</small>` : ""}</li>`;
+    const lbl = key === "effective" ? EFFECT_WORD[c.kind] || "Effective" : key ? "Due" : "";
+    return `<li class="${i < at ? "done" : i === at ? "now" : ""}"${i === at ? ' aria-current="step"' : ""}><span class="dot" aria-hidden="true"></span><b>${esc(s)}</b>${when ? `<small>${lbl} ${dateText(when)}</small>` : ""}</li>`;
   }).join("")}</ol>`;
 }
 
 const kindBadge = (k) => `<span class="kind ${esc(k)}">${esc(KIND_LABEL[k] || k)}</span>`;
+const liteQuery = (extra = {}) => query(Object.fromEntries(GLOBAL_FILTERS.filter((k) => !["region", "country", "function"].includes(k)).map((k) => [k, ""])), extra);
+
+function todoItem(tone, title, detail, href, action, set = "") {
+  return `<li class="todo-item ${tone}"><span class="sw ${tone === "info" ? "ok" : tone}" aria-hidden="true">${tone === "info" ? "→" : "!"}</span>
+    <div><b>${title}</b>${detail ? `<p>${detail}</p>` : ""}</div><a class="btn ${tone === "breach" ? "primary" : ""}" href="${href}"${set ? ` data-set="${set}"` : ""}>${action}</a></li>`;
+}
 
 async function homeView() {
-  const d = await api(`/api/home?currency=${encodeURIComponent(state.currency)}`);
+  const d = await api(`/api/home?${liteQuery()}`);
   const cur = d.currency, admin = role() === "admin";
-  $("#subtitle").textContent = admin ? "Your pay cycles, what is waiting for a decision, and whether pay stays compliant." : "Whether pay in your scope is compliant and healthy.";
-  const cycles = admin ? (d.cycles.length ? d.cycles.map((c) => {
-    const s = c.by_status, stat = c.statutory;
-    const lines = [];
-    if (c.status !== "draft") lines.push(`${fmt(s.submitted)} of ${fmt(c.pools)} budgets submitted, ${fmt(s.approved)} approved.`);
-    if (c.overdue.length) lines.push(`<span class="error">${plural(c.overdue.length, "budget")} past the proposal deadline: ${esc([...new Set(c.overdue.map((o) => o.owner || "unassigned"))].join(", "))}.</span>`);
-    if (stat && stat.people) lines.push(`<span class="${stat.state === "approved" ? "" : "warn-text"}">${plural(stat.people, "person", "people")} need a statutory top-up, ${compact(stat.total, cur)} in total. Compliance budget ${stat.state === "approved" ? "approved" : stat.state === "changed" ? "needs re-approval" : "waiting for approval"}.</span>`);
-    return `<article class="cycle-card"><div class="toolbar"><div class="row"><h3>${esc(c.name)}</h3>${kindBadge(c.kind)}</div><a class="btn small" href="#/merit" data-opencycle="${c.id}">Open cycle</a></div>
-      ${stageTrack(c)}<dl class="figures compact"><div><dt>Budget, ${esc(cur)}</dt><dd>${compact(c.budget, cur)}</dd></div><div><dt>Proposed</dt><dd>${compact(c.spent, cur)} <small>${c.used_pct}%</small></dd></div></dl>
-      ${budgetBar(c.spent, c.budget)}${lines.length ? `<p class="note">${lines.join(" ")}</p>` : ""}</article>`;
-  }).join("") : empty("No cycle in progress. Start one from Pay cycles.")) : "";
-  const groups = Object.values(d.approvals.reduce((m, a) => { const k = `${a.cycle_id}|${a.function}`; (m[k] ||= []).push(a); return m; }, {}));
-  const approvalLine = (g) => {
-    const a = g[0], link = (x) => `<a href="#/worksheet/${x.cycle_id}/${encodeURIComponent(x.country)}/${encodeURIComponent(x.function)}">${esc(x.country)}</a>`;
-    if (g.length === 1) return `<a href="#/worksheet/${a.cycle_id}/${encodeURIComponent(a.country)}/${encodeURIComponent(a.function)}">${esc(a.function)}, ${esc(a.country)}</a> submitted by ${esc(a.owner || "–")} for ${esc(a.cycle)}. ${money(a.spent, a.currency)} proposed, ${a.used_pct}% of budget.`;
-    return `${esc(a.owner || "–")} submitted ${g.length} ${esc(a.function)} budgets for ${esc(a.cycle)}, using ${Math.min(...g.map((x) => x.used_pct))}% to ${Math.max(...g.map((x) => x.used_pct))}% of budget: ${g.map(link).join(", ")}.`;
-  };
-  const waiting = admin ? [...groups.map((g) => `<li><span class="sw warning" aria-hidden="true">!</span><div>${approvalLine(g)}</div></li>`),
-    ...(d.requests_pending ? [`<li><span class="sw warning" aria-hidden="true">!</span><div><a href="#/requests">${plural(d.requests_pending, "off-cycle request")}</a> waiting for a decision.</div></li>`] : [])] : [];
-  const comp = d.compliance;
-  const upcoming = comp.upcoming.length ? table(["Country", "Rule", "From", "New rate", "People it would affect"], comp.upcoming.map((u) => [esc(u.country), esc(u.rule), dateText(u.from), `${plain(u.amount)} ${esc(u.unit)}`, u.affected ? `<strong>${fmt(u.affected)}</strong>` : "0"]), 4)
-    : empty("No announced rate changes in the next 12 months.");
-  const h = d.health;
-  return `${admin ? `<section class="block"><h2>Cycles in progress</h2><p class="sub">Salary reviews, bonuses and long-term incentives that have not been applied yet.</p><div class="cycle-cards">${cycles}</div></section>
-    <section class="block"><h2>Waiting for you</h2>${waiting.length ? `<ul class="checks">${waiting.join("")}</ul>` : empty("Nothing needs a decision right now.")}</section>` : ""}
-    <section class="block"><div class="toolbar"><h2>Guardrails</h2><a class="btn small" href="#/compliance">Open compliance</a></div>
-      <p class="sentence"><strong>${fmt(comp.today)}</strong> ${comp.today === 1 ? "person is" : "people are"} below a minimum wage today.${comp.next_effective ? ` At current pay, <strong>${fmt(comp.at_next)}</strong> would be on ${dateText(comp.next_effective)}, when the next salary review takes effect. The review tops them up from the compliance budget.` : ""}</p>
-      <h3 class="note">Announced minimum wage changes</h3>${upcoming}</section>
-    <section class="block"><h2>Pay health</h2><dl class="figures"><div><dt>People</dt><dd>${fmt(h.people)}</dd></div><div><dt>Average compa-ratio</dt><dd>${h.avg_compa == null ? "–" : ratio(h.avg_compa)}</dd></div>
-      <div><dt>Below range minimum</dt><dd>${fmt(h.below_min)}</dd></div><div><dt>Above range maximum</dt><dd>${fmt(h.above_max)}</dd></div><div><dt>People with cases</dt><dd><a href="#/cases">${fmt(h.with_cases)}</a></dd></div></dl></section>
-    ${admin && d.recent?.length ? `<section class="block"><h2>Recently applied</h2>${table(["Cycle", "Type", "Effective"], d.recent.map((c) => [`<a href="#/merit" data-opencycle="${c.id}">${esc(c.name)}</a>`, esc(KIND_LABEL[c.kind]), dateText(c.effective_date)]))}</section>` : ""}`;
+  const comp = d.compliance, h = d.health;
+  const todos = [];
+  if (admin) {
+    for (const c of d.cycles) {
+      const s = c.statutory;
+      if (s && s.people && s.state !== "approved" && c.status === "open")
+        todos.push(todoItem("breach", `Approve the compliance budget for ${esc(c.name)}`, `${plural(s.people, "person needs", "people need")} a statutory top-up, ${compact(s.total, cur)} ${esc(cur)} in total. Budgets with them can't be approved until you do.`, `#/cycle/${c.id}/compliance`, "Review"));
+      const waiting = d.approvals.filter((a) => a.cycle_id === c.id);
+      if (waiting.length) todos.push(todoItem("warning", `Approve ${plural(waiting.length, "budget")} in ${esc(c.name)}`, `Submitted by ${esc(andList([...new Set(waiting.map((a) => a.owner || "–"))]))}.`, `#/cycle/${c.id}/budgets`, "Review", "pf.status:submitted"));
+      if (c.overdue.length) todos.push(todoItem("warning", `${plural(c.overdue.length, "budget is", "budgets are")} late in ${esc(c.name)}`, `Owners: ${esc(andList([...new Set(c.overdue.map((o) => o.owner || "unassigned"))]))}.`, `#/cycle/${c.id}/budgets`, "See budgets", "pf.status:late"));
+      if (c.status === "draft") todos.push(todoItem("info", `${esc(c.name)} is still a draft`, "Check its budgets and dates, then open it to function heads.", `#/cycle/${c.id}`, "Open"));
+    }
+    if (d.requests_pending) todos.push(todoItem("warning", `Decide ${plural(d.requests_pending, "off-cycle request")}`, "Promotions and pay changes raised between cycles.", "#/requests", "Open", "req.status:pending"));
+  }
+  const next = comp.upcoming[0];
+  const glance = `<dl class="figures">
+      <div><dt>People</dt><dd><a href="#/employees">${fmt(h.people)}</a></dd></div>
+      <div><dt>Below a minimum wage today</dt><dd>${comp.today ? `<a class="error" href="#/compliance">${fmt(comp.today)}</a>` : "0"}</dd></div>
+      <div><dt>Below their pay range</dt><dd>${fmt(h.below_min)}</dd></div>
+      <div><dt>People with open cases</dt><dd><a href="#/cases">${fmt(h.with_cases)}</a></dd></div></dl>
+    ${next ? `<p class="sentence">Next minimum wage change: <strong>${esc(next.country)}</strong> moves to ${Number.isInteger(next.amount) ? next.amount : Number(next.amount).toFixed(2)} ${esc(next.unit)} on ${dateText(next.from)}, catching ${plural(next.affected, "person", "people")} at today's pay.${comp.upcoming.length > 1 ? ` ${plural(comp.upcoming.length - 1, "more change")} in the next 12 months.` : ""} <a href="#/compliance">See compliance</a></p>` : ""}`;
+  if (!admin) {
+    $("#subtitle").textContent = "Pay in your scope at a glance.";
+    return `<section class="block"><h2>At a glance</h2>${glance}</section>`;
+  }
+  $("#subtitle").textContent = "What needs your attention today.";
+  setActions(`<a class="btn" href="#/merit">All cycles</a><a class="btn primary" href="#/newcycle">New cycle</a>`);
+  const rows = d.cycles.map((c) => `<a class="cyc-row" href="#/cycle/${c.id}"><span class="cyc-name"><strong>${esc(c.name)}</strong>${kindBadge(c.kind)}</span>
+      <span class="cyc-stage">${stagePill(c)}</span><span class="cyc-bar">${budgetBar(c.spent, c.budget)}<small>${c.used_pct}% of ${compact(c.budget, cur)}</small></span></a>`).join("");
+  return `
+    <section class="block today"><h2>${todos.length ? `${plural(todos.length, "thing needs", "things need")} you` : "You're all caught up"}</h2>
+      ${todos.length ? `<ul class="todo">${todos.join("")}</ul>` : `<p class="muted">No approvals, late budgets or requests waiting.</p>`}</section>
+    <section class="block"><div class="block-head"><h2>Cycles in progress</h2><a href="#/merit">All cycles</a></div>${rows ? `<div class="cyc-rows">${rows}</div>` : empty("No cycle in progress. Start one with New cycle.")}</section>
+    <section class="block"><h2>At a glance</h2>${glance}</section>`;
 }
 
-async function calibrationView() {
-  const list = (await api("/api/cycles")).filter((c) => c.status !== "draft");
-  if (!list.length) return `<section class="block">${empty("Calibration needs a cycle that is open or done. Open a cycle first.")}</section>`;
-  if (!list.some((c) => c.id === state.cycleId)) state.cycleId = (list.find((c) => c.status === "open") || list[0]).id;
-  const d = await api(`/api/cycles/${state.cycleId}/calibration`);
-  const award = d.cycle.kind !== "salary_review", unit = d.unit;
-  $("#subtitle").textContent = "Check that proposals treat people consistently across functions before you approve them.";
-  const cell = (c) => c.n ? `<span class="cal"><strong>${pct(c.avg, award ? 0 : 2)}</strong><small>guide ${pct(c.guide, award ? 0 : 2)}, ${plural(c.n, "person", "people")}</small></span>` : `<span class="muted">–</span>`;
-  const grid = table(["Rating", ...d.labels.map((l) => award ? "All" : `Compa ${esc(l)}`)], d.grid.map((r) => [`<strong>${r.rating}</strong>`, ...r.cells.map(cell)]), 1, "matrix");
-  const maxAvg = Math.max(...d.functions.map((f) => f.avg), 1);
-  const funcs = d.functions.length ? table(["Function", "People", `Average, ${unit}`, "Rating 5", "Rating 4", "Rating 3", "Rating 2", "Rating 1"],
-    d.functions.map((f) => [esc(f.function), fmt(f.n), `<span class="minicell">${miniBar(f.avg, maxAvg * 1.1)}${pct(f.avg, award ? 0 : 2)}</span>`,
-      ...["5", "4", "3", "2", "1"].map((r) => f.by_rating[r] == null ? `<span class="muted">–</span>` : pct(f.by_rating[r], award ? 0 : 2))]), 2) : empty("No proposals yet.");
-  const out = d.outliers.length ? table(["Employee", "Function", "Country", "Grade", "Rating", "Proposed", "Guideline", "Difference", "Comment"],
-    d.outliers.map((o) => [empLink(o.emp_id, o.name), esc(o.function), esc(o.country), esc(o.grade), o.rating ?? "–", pct(o.pct, award ? 0 : 2), pct(o.guideline, award ? 0 : 2),
-      `<span class="${o.diff > 0 ? "warn-text" : "error"}">${o.diff > 0 ? "+" : ""}${o.diff.toFixed(award ? 0 : 2)} pts</span>`, o.comment ? esc(o.comment) : `<span class="muted">No comment</span>`]), 6)
-    : empty(`Every proposal is within ${d.limit} points of its guideline.`);
-  return `<section class="block"><div class="toolbar"><div class="row"><h2>${esc(d.cycle.name)}</h2>${kindBadge(d.cycle.kind)}</div>${list.length > 1 ? cycleSelect(list) : ""}</div>
-      <p class="sub">Average proposed ${award ? "payout" : "increase"} against the guideline, by rating${award ? "" : " and position in range"}. Higher ratings should get more. ${award ? "" : "People low in their range should get more than people high in it."}</p>${grid}</section>
-    <section class="block"><h2>By function</h2><p class="sub">Two functions giving very different amounts to the same rating is worth a conversation.</p>${funcs}</section>
-    <section class="block"><h2>Outliers</h2><p class="sub">Proposals more than ${d.limit} points from their guideline. Check that each has a reason.</p>
-      ${d.outliers.length ? countBar({ noun: "outlier", total: d.outliers.length, filterable: false, notes: [`${fmt(d.outliers.filter((o) => o.comment).length)} have a comment.`] }) : ""}${out}</section>`;
-}
-after.calibration = () => $("#cycle-pick")?.addEventListener("change", (e) => { state.cycleId = Number(e.target.value); render(); });
+const REQ_STATUS = [["pending", "Waiting"], ["approved", "Approved"], ["rejected", "Rejected"]];
+const reqBadge = (r) => `<span class="badge ${{ pending: "submitted", approved: "approved", rejected: "returned" }[r.status]}">${{ pending: "Waiting", approved: "Approved", rejected: "Rejected" }[r.status]}</span>${r.blocked && r.status === "pending" ? ' <span class="badge returned">Blocked</span>' : ""}`;
 
-const REQ_STATUS = [["pending", "Waiting"], ["approved", "Approved"], ["rejected", "Rejected"], ["", "All"]];
-
-async function requestsView(...args) {
-  state.req ||= { status: "pending", open: null };
-  const prefill = args[0] === "new" ? decodeURIComponent(args[1] || "") : null;
-  const d = await api(`/api/requests?status=${state.req.status}`);
-  const admin = d.can_decide;
-  $("#subtitle").textContent = admin ? "Promotions, market adjustments and retention raises outside the annual review. Each one is checked against statutory minimums before you can approve it."
+async function requestsView() {
+  const f = state.req;
+  const d = await api(`/api/requests?${query({ status: f.status, type: f.type, q: f.q })}`);
+  const fresh = !state.reqTypes || String(state.reqCounts && Object.values(state.reqCounts)) !== String(Object.values(d.counts));
+  state.reqTypes = d.types;
+  state.reqCounts = d.counts;
+  if (fresh) drawControls("requests");
+  if (d.can_raise) setActions(`<a class="btn primary" href="#/newrequest/">New request</a>`);
+  $("#subtitle").textContent = d.can_decide ? "Promotions and pay changes between cycles. Each one is checked against statutory minimums before you can approve it."
     : "Ask the rewards team for a promotion, market adjustment or retention raise outside the annual review.";
-  const seg = `<div class="seg" role="group" aria-label="Status">${REQ_STATUS.map(([k, l]) => `<button type="button" data-rstatus="${k}" class="${state.req.status === k ? "on" : ""}" aria-pressed="${state.req.status === k}">${l}${k ? ` <span class="muted">${d.counts[k]}</span>` : ""}</button>`).join("")}</div>`;
-  const rows = d.rows.map((r) => {
-    const issues = r.issues.length ? `<ul class="issues">${r.issues.map((i) => `<li class="${i.blocking ? "error" : "warn-text"}">${i.blocking ? "Blocked. " : ""}${esc(i.text)}</li>`).join("")}</ul>` : "";
-    const decide = admin && r.status === "pending" ? `<div class="decide" data-req="${r.id}"><label>Note<input type="text" data-rnote="${r.id}" placeholder="Required to reject" maxlength="300"></label>
-        <span class="row"><button type="button" class="btn small primary" data-rdecide="approve" data-rid="${r.id}" ${r.blocked ? "disabled" : ""}>Approve</button><button type="button" class="btn small" data-rdecide="reject" data-rid="${r.id}">Reject</button></span></div>` : "";
-    const decided = r.status !== "pending" ? `<p class="muted">${r.status === "approved" ? "Approved" : "Rejected"} by ${esc(r.decided_by || "–")} on ${esc((r.decided_at || "").slice(0, 10))}.${r.decision_note ? ` ${esc(r.decision_note)}` : ""}</p>` : "";
-    return `<article class="req ${r.status}"><div class="toolbar"><div class="row">${empLink(r.emp_id, r.name)}<span class="kind">${esc(r.type)}</span><span class="badge ${{ pending: "submitted", approved: "approved", rejected: "returned" }[r.status]}">${{ pending: "Waiting", approved: "Approved", rejected: "Rejected" }[r.status]}</span></div>
-        <span class="muted">Raised by ${esc(r.requested_by)} on ${esc((r.requested_at || "").slice(0, 10))}</span></div>
-      <dl class="figures compact"><div><dt>Role</dt><dd>${esc(r.function)}, ${esc(r.country)}</dd></div><div><dt>Grade</dt><dd>${esc(r.grade)}${r.new_grade ? ` to ${esc(r.new_grade)}` : ""}</dd></div>
-        <div><dt>Increase</dt><dd>${pct(r.pct, 1)}</dd></div><div><dt>Fixed pay</dt><dd>${money(r.fixed, r.currency)} to ${money(r.new_fixed, r.currency)}</dd></div>
-        <div><dt>Compa-ratio</dt><dd>${r.compa == null ? "–" : ratio(r.compa)} to ${r.new_compa == null ? "–" : ratio(r.new_compa)}</dd></div><div><dt>From</dt><dd>${dateText(r.effective_date)}</dd></div></dl>
-      <p>${esc(r.reason)}</p>${issues}${decided}${decide}</article>`;
-  }).join("");
-  const form = d.can_raise ? `<section class="block" id="req-new"><h2>Raise a request</h2>
-      <div class="form-row"><label>Employee ID or name<input id="rq-emp" value="${esc(prefill || "")}" autocomplete="off" list="rq-list"></label><datalist id="rq-list"></datalist>
-        <label>Type<select id="rq-type">${d.types.map((t) => `<option>${esc(t)}</option>`).join("")}</select></label>
-        <label>Increase, %<input type="number" id="rq-pct" min="0.1" max="50" step="0.1" value="8"></label><label>Effective<input type="date" id="rq-eff" value="${new Date().toISOString().slice(0, 10)}"></label></div>
-      <label class="wide">Reason<textarea id="rq-reason" rows="2" maxlength="600" placeholder="For example: counter-offer from a competitor at 18% more"></textarea></label>
-      <p class="note">Promotions move the person up one grade. The rewards team sees whether the new pay meets every statutory minimum and where it lands in the range.</p>
-      <p class="error" id="rq-error"></p><button type="button" class="btn primary" id="rq-go">Raise request</button></section>` : "";
-  return `${prefill !== null ? form : ""}<section class="block"><div class="toolbar"><div><h2>Requests</h2>${admin ? `<p class="sub">Approved this year: ${compact(d.spend_inr, "INR")} INR a year in added pay.</p>` : ""}</div>
-      <div class="row">${seg}${d.can_raise && prefill === null ? `<a class="btn primary" href="#/requests/new/">New request</a>` : ""}</div></div>
-      ${countBar({ noun: "request", total: d.total, all: d.all, filters: state.req.status ? [`Status: ${REQ_STATUS.find(([k]) => k === state.req.status)[1]}`] : [], clear: "req" })}
-      <div class="reqs">${rows || empty(state.req.status === "pending" ? "Nothing is waiting for a decision." : "No requests here yet.")}</div></section>`;
+  const filters = [...globalFilters().filter((x) => !x.startsWith("State") && !x.startsWith("Location") && !x.startsWith("BU")), f.status && `Status: ${REQ_STATUS.find(([k]) => k === f.status)[1]}`, f.type && `Type: ${f.type}`, f.q && `Search: “${f.q}”`].filter(Boolean);
+  const rows = d.rows.map((r) => [empLink(r.emp_id, r.name), esc(r.type) + (r.new_grade ? ` <span class="muted">to ${esc(r.new_grade)}</span>` : ""), pct(r.pct, 1),
+    `${esc(r.function)}, ${esc(r.country)}`, dateText(r.effective_date), esc(r.requested_by), reqBadge(r)]);
+  return `<section class="block">${countBar({ noun: "request", total: d.total, all: d.all, filters, clear: "view",
+      notes: d.can_decide ? [`${compact(d.spend_inr, "INR")} INR a year approved so far this year.`] : [] })}
+    ${rows.length ? table(["Employee", "Type", "Increase", "Function and country", "Effective", "Raised by", "Status"], rows, [2], "click", (i) => `data-href="#/request/${d.rows[i].id}"`)
+      : empty(f.status === "pending" ? "Nothing is waiting for a decision." : "No requests match these filters.")}</section>`;
 }
 
-after.requests = () => {
+async function requestView(id) {
+  const d = await api("/api/requests");
+  const r = d.rows.find((x) => String(x.id) === String(id));
+  if (!r) return `<section class="block">${empty("This request is not in your scope, or it no longer exists.")}</section>`;
+  $("#title").textContent = `${r.type} for ${r.name}`;
+  $("#subtitle").textContent = `Raised by ${r.requested_by} on ${(r.requested_at || "").slice(0, 10)}.`;
+  setActions(`<a class="btn ghost" href="#/requests">All requests</a>`);
+  const issues = r.issues.length ? `<ul class="checks">${r.issues.map((i) => `<li><span class="sw ${i.blocking ? "breach" : "warning"}" aria-hidden="true">!</span><div>${i.blocking ? "<strong>Blocked.</strong> " : ""}${esc(i.text)}</div></li>`).join("")}</ul>`
+    : `<p class="row"><span class="sw ok" aria-hidden="true">✓</span>Meets every statutory minimum and stays inside the pay range.</p>`;
+  const decide = d.can_decide && r.status === "pending" ? `<section class="block"><h2>Decision</h2>
+      <label class="wide">Note for ${esc(r.requested_by)}<textarea data-rnote="${r.id}" rows="2" maxlength="300" placeholder="Required if you reject"></textarea></label>
+      <div class="row"><button type="button" class="btn primary" data-rdecide="approve" data-rid="${r.id}" ${r.blocked ? "disabled" : ""}>Approve</button><button type="button" class="btn" data-rdecide="reject" data-rid="${r.id}">Reject</button>
+      ${r.blocked ? '<span class="muted">Approval is blocked until the increase meets the statutory minimum.</span>' : '<span class="muted">Approving writes the change into pay and pay history.</span>'}</div></section>`
+    : r.status !== "pending" ? `<section class="block"><h2>Decision</h2><p>${r.status === "approved" ? "Approved" : "Rejected"} by ${esc(r.decided_by || "–")} on ${esc((r.decided_at || "").slice(0, 10))}.${r.decision_note ? ` “${esc(r.decision_note)}”` : ""}</p></section>` : "";
+  return `<dl class="figures"><div><dt>Status</dt><dd>${reqBadge(r)}</dd></div><div><dt>Increase</dt><dd>${pct(r.pct, 1)}</dd></div>
+      <div><dt>Fixed pay</dt><dd>${money(r.new_fixed, r.currency)} <small class="below">from ${money(r.fixed, r.currency)}</small></dd></div>
+      <div><dt>Compa-ratio</dt><dd>${ratio(r.new_compa)} <small class="below">from ${ratio(r.compa)}</small></dd></div><div><dt>Effective</dt><dd>${dateText(r.effective_date)}</dd></div></dl>
+    <div class="grid2"><section class="block"><h2>Why</h2><p>${esc(r.reason)}</p><p class="muted">${empLink(r.emp_id, r.name)}, ${esc(r.grade)}${r.new_grade ? ` to ${esc(r.new_grade)}` : ""}, ${esc(r.function)}, ${esc(r.country)}</p></section>
+      <section class="block"><h2>Checks</h2>${issues}</section></div>${decide}`;
+}
+
+async function newRequestView(emp = "") {
+  setActions(`<a class="btn ghost" href="#/requests">Cancel</a>`);
+  const types = state.reqTypes || (await api("/api/requests?status=pending")).types;
+  return `<section class="block narrow"><h2>New off-cycle request</h2><p class="sub">The rewards team sees whether the new pay meets every statutory minimum and where it lands in the range. Promotions move the person up one grade.</p>
+    <div class="form-row"><label>Employee ID or name<input id="rq-emp" value="${esc(emp)}" autocomplete="off" list="rq-list"></label><datalist id="rq-list"></datalist>
+      <label>Type<select id="rq-type">${types.map((t) => `<option>${esc(t)}</option>`).join("")}</select></label></div>
+    <div class="form-row"><label>Increase, %<input type="number" id="rq-pct" min="0.1" max="50" step="0.1" value="8"></label><label>Effective<input type="date" id="rq-eff" value="${esc(meta.today)}"></label></div>
+    <label class="wide">Reason<textarea id="rq-reason" rows="3" maxlength="600" placeholder="For example: counter-offer from a competitor at 18% more"></textarea></label>
+    <p class="error" id="rq-error"></p><button type="button" class="btn primary" id="rq-go">Send request</button></section>`;
+}
+
+after.newrequest = () => {
   const emp = $("#rq-emp");
-  if (!emp) return;
   let t;
   emp.addEventListener("input", () => { clearTimeout(t); t = setTimeout(async () => {
     if (emp.value.trim().length < 2) return;
@@ -1794,9 +1927,16 @@ after.requests = () => {
   }, 200); });
   $("#rq-go").addEventListener("click", async () => {
     try {
-      await send("/api/requests", "POST", { emp_id: emp.value.trim().toUpperCase(), type: $("#rq-type").value, pct: Number($("#rq-pct").value),
+      const r = await send("/api/requests", "POST", { emp_id: emp.value.trim().toUpperCase(), type: $("#rq-type").value, pct: Number($("#rq-pct").value),
         effective_date: $("#rq-eff").value, reason: $("#rq-reason").value });
-      toast("Request raised"); state.req.status = "pending"; location.hash = "#/requests";
+      toast("Request sent"); location.hash = `#/request/${r.id}`;
     } catch (err) { $("#rq-error").textContent = err.message; }
   });
 };
+
+async function calibrationView() {
+  const list = (await api("/api/cycles")).filter((c) => c.status !== "draft");
+  const pick = list.find((c) => c.id === state.cycleId) || list.find((c) => c.status === "open") || list[0];
+  location.hash = pick ? `#/cycle/${pick.id}/calibration` : "#/merit";
+  return "";
+}
