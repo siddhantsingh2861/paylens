@@ -140,6 +140,15 @@ function table(headers, rows, numericFrom = 99, cls = "", rowAttrs = () => "") {
   return `<div class="scroll"><table class="${cls}"><thead><tr>${headers.map((h, i) => `<th${c(i)}>${th(h, i)}</th>`).join("")}</tr></thead><tbody>${rows
     .map((r, ri) => `<tr ${rowAttrs(ri)}>${r.map((v, i) => (typeof v === "object" && v ? `<td class="${v.cls}">${v.html}</td>` : `<td${c(i)}>${v}</td>`)).join("")}</tr>`).join("")}</tbody></table></div>`;
 }
+function labelTables(root = $("#view")) {
+  root.querySelectorAll("table").forEach((tableEl) => {
+    const heads = [...(tableEl.tHead?.rows[0]?.cells || [])].map((th) => th.textContent.replace(/\s+/g, " ").trim());
+    [...tableEl.tBodies].forEach((tb) => [...tb.rows].forEach((tr) => {
+      if (tr.cells.length !== heads.length) return;
+      [...tr.cells].forEach((td, i) => { if (!td.hasAttribute("data-label")) td.setAttribute("data-label", heads[i] || ""); });
+    }));
+  });
+}
 const empty = (text) => `<p class="empty">${esc(text)}</p>`;
 const GLOBAL_FILTERS = ["region", "country", "state", "location", "bu", "function", "grade"];
 
@@ -387,6 +396,7 @@ async function render() {
     $("#view").innerHTML = html;
     after[view]?.(...args);
     reapplySorts();
+    labelTables();
     scopeCount(view).catch(() => {});
   } catch (err) {
     if (id === renderId) $("#view").innerHTML = `<p class="error">${esc(err.message)}</p>`;
@@ -481,14 +491,14 @@ async function employeeTable() {
     filters: [...(e.q.trim() ? [`Search: “${e.q.trim()}”`] : []), ...(e.flagged ? ["Only people with cases"] : []), ...globalFilters()] });
   return bar + (rows.length ? table([head("name", "Employee"), head("country", "Country"), head("function", "Function"), head("grade", "Grade"), head("designation", "Title"),
       head("fixed", `Fixed pay, ${esc(state.currency)}`), head("compa", "Compa-ratio"), head("model_gap", "Vs pay line"), head("peer_pct", "Peer percentile"), head("rating", "Rating"),
-      head("months_since_increase", "Since last increase"), head("cases", "Cases")], rows, 5, "", (i) => `class="click" data-href="#/employee/${encodeURIComponent(data.rows[i].emp_id)}"`)
+      head("months_since_increase", "Since last increase"), head("cases", "Cases")], rows, 5, "people", (i) => `class="click" data-href="#/employee/${encodeURIComponent(data.rows[i].emp_id)}"`)
     : empty("No one matches. Clear the search or the filters.")) +
     `<div class="pager"><button type="button" class="btn" data-epage="-1" ${data.page <= 1 ? "disabled" : ""}>Previous</button><span class="muted">Page ${data.page} of ${pages}</span><button type="button" class="btn" data-epage="1" ${data.page >= pages ? "disabled" : ""}>Next</button></div>`;
 }
 
 async function refreshEmployees() {
   const el = $("#emp-table");
-  if (el) el.innerHTML = await employeeTable();
+  if (el) { el.innerHTML = await employeeTable(); labelTables(el); }
 }
 
 function rangeChart(p) {
@@ -942,7 +952,7 @@ function cycleBudgets(d) {
   const top = kind === "salary_review" && !locked;
   const rows = pools.map((p) => {
     const key = `${esc(p.country)}|${esc(p.function)}`;
-    return [esc(p.function), `<a href="#/worksheet/${c.id}/${encodeURIComponent(p.country)}/${encodeURIComponent(p.function)}">${esc(p.country)}</a>`,
+    return [`<a href="#/worksheet/${c.id}/${encodeURIComponent(p.country)}/${encodeURIComponent(p.function)}">${esc(p.function)}, ${esc(p.country)}</a>`,
       locked ? esc(p.owner || "–") : `<select data-owner="${key}" aria-label="Owner"><option value="">Unassigned</option>${d.heads.map((h) => `<option ${h === p.owner ? "selected" : ""}>${esc(h)}</option>`).join("")}</select>`,
       `${fmt(p.filled)} <span class="muted">of ${fmt(p.headcount)}</span>`,
       locked ? `${+p.budget_pct.toFixed(2)}%` : `<input type="number" step="0.01" min="0" max="${BUDGET_MAX[kind]}" data-bpct="${key}" value="${+p.budget_pct.toFixed(2)}" aria-label="Budget percent">`,
@@ -956,7 +966,7 @@ function cycleBudgets(d) {
   return `<section class="block"><div class="block-head"><div><h2>Budgets</h2><p class="sub">One budget per function and country, as ${BUDGET_WORD[kind]}. Open a country to see the worksheet.${top ? " Top-ups counts people who need a statutory top-up from the compliance budget." : ""}</p></div>
       ${locked ? "" : `<button type="button" class="btn primary" id="save-pools">Save changes</button>`}</div>
     ${countBar({ noun: "budget", total: pools.length, all: d.pools.length, filters, clear: "view", notes: [`${plural(pools.reduce((s, p) => s + p.headcount, 0), "eligible person", "eligible people")}.`] })}
-    ${pools.length ? table(["Function", "Country", "Owner", "Filled in", "Budget %", "Budget", "Proposed", ...(top ? ["Top-ups"] : []), "Status", ""], rows, [5], "pools") : empty("No budgets match these filters.")}</section>`;
+    ${pools.length ? table(["Budget for", "Owner", "Filled in", "Budget %", "Budget", "Proposed", ...(top ? ["Top-ups"] : []), "Status", ""], rows, [4], "pools") : empty("No budgets match these filters.")}</section>`;
 }
 
 function complianceSection(d) {
@@ -1106,6 +1116,7 @@ function drawNcPreview() {
     esc(r.country), fmt(r.headcount), money(r.payroll, r.currency),
     salary && state.nc.mode === "country" ? `<input type="number" step="0.1" min="0" max="30" data-ncpct="${esc(r.country)}" value="${pcts[r.country]}" aria-label="${esc(r.country)} budget percent">` : `<span data-ncv="${esc(r.country)}"></span>`,
     `<span data-ncl="${esc(r.country)}"></span>`, `<span data-ncr="${esc(r.country)}"></span>`]), 1, "nosort") + `<p class="sentence">Total budget <strong id="nc-sum"></strong> for ${plural(rows.reduce((s, r) => s + r.headcount, 0), "eligible person", "eligible people")}.</p>`;
+  labelTables(box);
   updateNc();
 }
 
@@ -1286,6 +1297,7 @@ function drawSheet() {
     groups.get(k).map((i) => sheetRow(sheet.rows[i], i)).join("")).join("");
   box.innerHTML = shown.length ? `<div class="scroll sheetwrap"><table class="sheet"><thead><tr>${head.map((h, k) => `<th${numeric.includes(k) ? ' class="n"' : ""}>${h}</th>`).join("")}</tr></thead><tbody>${body}</tbody></table></div>`
     : empty("No one matches these filters.");
+  labelTables(box);
   refreshSheet();
 }
 
@@ -1430,6 +1442,7 @@ async function previewImport(file) {
     `<select data-field="${f.name}"><option value="">Not provided</option>${p.headers.map((h) => `<option value="${esc(h)}" ${p.mapping[f.name] === h ? "selected" : ""}>${esc(h)}</option>`).join("")}</select>`]), 99, "nosort")}
     <div class="toolbar"><select id="mode" aria-label="Import mode"><option value="upsert">Add or update by employee ID</option><option value="replace">Replace all employees</option></select>
     <button type="button" class="btn primary" id="commit">Import employees</button></div><div id="import-result"></div>`;
+  labelTables($("#mapping"));
   $("#commit").onclick = async () => {
     const mapping = {};
     $$("[data-field]").forEach((s) => { if (s.value) mapping[s.dataset.field] = s.value; });
@@ -1809,7 +1822,8 @@ const KIND_LABEL = { salary_review: "Salary review", bonus: "Bonus", lti: "Long-
 
 function stageTrack(c) {
   const at = STAGE_STEPS.findIndex(([s]) => s === c.stage);
-  return `<ol class="stages" aria-label="Cycle stage: ${esc(c.stage)}">${STAGE_STEPS.map(([s, key], i) => {
+  const due = at === 1 ? c.stages?.propose_by : at === 2 ? c.stages?.approve_by : null;
+  return `<p class="stage-cap"><b>Step ${at + 1} of ${STAGE_STEPS.length}: ${esc(c.stage)}</b>${due ? `, due ${dateText(due)}` : ""}</p><ol class="stages" aria-label="Cycle stage: ${esc(c.stage)}">${STAGE_STEPS.map(([s, key], i) => {
     const when = key === "effective" ? c.effective_date : key ? c.stages?.[key] : null;
     const lbl = key === "effective" ? EFFECT_WORD[c.kind] || "Effective" : key ? "Due" : "";
     return `<li class="${i < at ? "done" : i === at ? "now" : ""}"${i === at ? ' aria-current="step"' : ""}><span class="dot" aria-hidden="true"></span><b>${esc(s)}</b>${when ? `<small>${lbl} ${dateText(when)}</small>` : ""}</li>`;
