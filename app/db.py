@@ -34,7 +34,6 @@ CREATE TABLE IF NOT EXISTS fx (currency TEXT PRIMARY KEY, inr_per_unit REAL);
 CREATE TABLE IF NOT EXISTS users (
   username TEXT PRIMARY KEY, password_hash TEXT, role TEXT, country TEXT, bu TEXT, "function" TEXT DEFAULT ''
 );
--- One row per pay event: hire, annual revision, promotion, correction. Fixed pay is annual, local currency.
 CREATE TABLE IF NOT EXISTS comp_history (
   emp_id TEXT, effective_date TEXT, event TEXT, grade_from TEXT, grade_to TEXT,
   fixed_before REAL, fixed_after REAL, pct REAL, note TEXT
@@ -46,7 +45,8 @@ CREATE TABLE IF NOT EXISTS role_profiles (
 );
 CREATE TABLE IF NOT EXISTS cycles (
   id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, status TEXT, effective_date TEXT, eligibility_cutoff TEXT,
-  matrix TEXT, country_budgets TEXT, created_by TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP
+  matrix TEXT, country_budgets TEXT, created_by TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+  kind TEXT DEFAULT 'salary_review', stages TEXT DEFAULT '{{}}', settings TEXT DEFAULT '{{}}'
 );
 CREATE TABLE IF NOT EXISTS pools (
   cycle_id INTEGER, country TEXT, "function" TEXT, currency TEXT, budget_pct REAL, amount REAL,
@@ -54,8 +54,18 @@ CREATE TABLE IF NOT EXISTS pools (
 );
 CREATE TABLE IF NOT EXISTS proposals (
   cycle_id INTEGER, emp_id TEXT, merit_pct REAL DEFAULT 0, promotion INTEGER DEFAULT 0, promotion_pct REAL DEFAULT 0,
-  correction_pct REAL DEFAULT 0, comment TEXT DEFAULT '', updated_by TEXT, updated_at TEXT,
+  correction_pct REAL DEFAULT 0, comment TEXT DEFAULT '', updated_by TEXT, updated_at TEXT, award_pct REAL DEFAULT 0,
   PRIMARY KEY (cycle_id, emp_id)
+);
+CREATE TABLE IF NOT EXISTS awards (
+  cycle_id INTEGER, emp_id TEXT, kind TEXT, effective_date TEXT, currency TEXT, target REAL, pct REAL, amount REAL,
+  vesting TEXT DEFAULT '[]', PRIMARY KEY (cycle_id, emp_id)
+);
+CREATE INDEX IF NOT EXISTS awards_emp ON awards (emp_id);
+CREATE TABLE IF NOT EXISTS requests (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, emp_id TEXT, type TEXT, new_grade TEXT, pct REAL, effective_date TEXT,
+  reason TEXT, status TEXT DEFAULT 'pending', requested_by TEXT, requested_at TEXT DEFAULT CURRENT_TIMESTAMP,
+  decided_by TEXT, decided_at TEXT, decision_note TEXT DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, username TEXT, expires REAL);
 CREATE TABLE IF NOT EXISTS audit (at TEXT DEFAULT CURRENT_TIMESTAMP, username TEXT, action TEXT, detail TEXT);
@@ -78,6 +88,12 @@ def init():
         con.executescript(SCHEMA)
         if "function" not in {r["name"] for r in con.execute("PRAGMA table_info(users)")}:
             con.execute('ALTER TABLE users ADD COLUMN "function" TEXT DEFAULT \'\'')
+        cycle_cols = {r["name"] for r in con.execute("PRAGMA table_info(cycles)")}
+        for col, default in (("kind", "'salary_review'"), ("stages", "'{}'"), ("settings", "'{}'")):
+            if col not in cycle_cols:
+                con.execute(f"ALTER TABLE cycles ADD COLUMN {col} TEXT DEFAULT {default}")
+        if "award_pct" not in {r["name"] for r in con.execute("PRAGMA table_info(proposals)")}:
+            con.execute("ALTER TABLE proposals ADD COLUMN award_pct REAL DEFAULT 0")
 
 
 def audit(con, username, action, detail=""):

@@ -1,12 +1,22 @@
 # PayLens
 
-Compensation compliance and pay analytics that sits on top of an HRIS. Portfolio project. All data is synthetic.
+A compensation and rewards tool that sits on top of an HRIS. The rewards team runs salary reviews, bonuses, long-term incentives and off-cycle requests with function heads, and every proposal is checked against statutory minimums, the pay structure and pay equity before it can be approved. Portfolio project. All data is synthetic.
 
 ## What it does
 
-The home page explains the product with an annotated pay-line chart, the checks it runs, the statutory rule pack and the three user roles. Sign in from the top right and pick a role to try.
+The landing page explains the product: the cycles it runs, the guardrails on every proposal, the statutory rule pack and the three user roles. Sign in from the top right and pick a role to try.
 
 **For the rewards team (admin)**
+- **Home:** cycles in progress with their stage, budget used, late budgets and compliance budget state; budgets and requests waiting for a decision; announced minimum wage changes and how many people each would catch; pay health
+- **Pay cycles:** salary reviews, bonuses and long-term incentives in one list. Each cycle has stage dates (proposals due, approvals due, effective date), a stage tracker and late flags per budget
+  - **Salary review:** merit, promotion and correction against a guideline matrix by rating and compa-ratio
+  - **Bonus:** budget as a share of target bonus, a company factor, rating multipliers and proration for people who joined during the performance year
+  - **Long-term incentive:** grant targets by grade as a share of fixed pay, rating multipliers and a vesting schedule
+  - Award guidelines are scaled per budget so paying everyone at guideline uses exactly the budget
+- **Compliance inside the cycle:** new pay is checked against every minimum wage in force in the 12 months after the effective date, including announced rates. Anyone who would fall short gets a statutory top-up into basic pay, funded from a separate compliance budget the rewards team approves. Approving a budget with unfunded top-ups, or applying the cycle, is blocked. Warning-level rules (India's 50% wage definition, Saudi Nitaqat) are shown grouped, with the cost-neutral fix, but do not block. The gender pay gap before and after the cycle is shown by country, with EU grades at 5% or more flagged
+- **Calibration:** average proposal against guideline by rating and compa-ratio band, functions side by side, and outliers more than 2 points (25 for awards) from guideline
+- **Off-cycle requests:** promotions, market adjustments and retention raises raised by function heads or the rewards team. Each shows the new compa-ratio, range position and any statutory shortfall. Requests that would leave someone under a minimum cannot be approved. Rejections need a note. Approval writes to pay and pay history
+- **Letters:** printable increase, bonus and grant letters per person, per budget or per cycle, as drafts once a budget is approved and final once applied
 - **Compliance:** statutory checks for 11 countries (India, France, Germany, Ireland, Netherlands, Poland, Spain, UK, US, UAE, Saudi Arabia) from effective-dated rules in `rules/statutory.json`. Set "As of" to a future date to see who fails after announced changes
 - **Employees:** search and sort everyone. Each profile shows the pay breakdown, position in range, standing among peers (same country, grade and function), full pay history (hire, annual revisions, promotions, corrections), flags and the current merit proposal
 - **Cases:** one list of everyone who needs a look, in five categories:
@@ -24,11 +34,12 @@ The home page explains the product with an annotated pay-line chart, the checks 
 - Every list says how many records are on screen, the total before filters, which filters are applied and the page, with one click to clear them. Screens driven by the filter bar also show how many people the filters match
 - **Insights:** compa-ratio spread, pay against performance, position in range by country, time since last increase, grade differentials, pay mix, compa-ratio by tenure, annual increase history
 - **Pay equity:** like-for-like gender gap with 95% range, EU Pay Transparency Directive flags, compa-ratio by gender and grade, last increase by rating and gender, promotion rates, compa-ratio by any other group
-- **Merit cycle:** see every cycle run so far with budget, spend, average increase and promotions. Create a cycle with a total budget, one % everywhere or a % per country, with a preview of each country's budget. Rescale a cycle to a new total, delete cycles, set budget % by function and country, assign owners, edit the guideline matrix, approve or return budgets, review checks (over budget, strong performers with nothing, gender gaps in increases, people still below range), then close and apply. Applying writes the increases into pay and pay history
+- **Budgets:** create a cycle with a total budget, one % everywhere or a % per country, with a preview. Rescale, delete, set budget % by function and country, assign owners, edit the guideline matrix or plan, approve or return budgets, review checks, then close and apply. Salary reviews write into pay and pay history; bonuses and grants write award records shown on each profile
 - **Data:** download the base data as stored (employees, pay history, uploaded and modelled ranges, role profiles, exchange rates, rules), import employees, ranges and history, and read the audit log
 
 **For function heads**
-- One budget per country for their function. The worksheet filters by grade, BU, location, rating and status, groups people with subtotals, and shows each person's guideline, takes merit, promotion and correction percentages, recalculates the budget live, and blocks submission over budget
+- One budget per country for their function in each open cycle, with the due date. The worksheet filters by grade, BU, location, rating and status, groups people with subtotals, shows each person's guideline, and recalculates the budget live. Salary reviews take merit, promotion and correction percentages and show any statutory top-up; bonuses and grants take a % of target. Submission over budget is blocked
+- They raise off-cycle requests for people in their function and see the decision
 - They see employees, cases and insights for their function only
 
 **For HR analysts:** read-only views limited to a country or BU, with small groups hidden in the Explorer
@@ -48,7 +59,7 @@ Users, all with the same password:
 - `india.hr`: India only
 - `digital.head`: Digital BU only
 
-The demo opens with an Annual review 2027 cycle. Technology has submitted, Sales India is in draft and the rest have not started.
+The demo opens with four cycles: Annual bonus 2025-26 and Long-term incentive grant 2026 (applied), Annual review 2027 (open: Technology has submitted, Sales India is in draft, the rest have not started, and the compliance budget is waiting for approval) and Annual bonus 2026-27 (draft). Five off-cycle requests cover approved, rejected, waiting and blocked.
 
 Tests: `pip install -r requirements-dev.txt && pytest`
 
@@ -86,7 +97,10 @@ HRIS CSV -> importer (mapping, validation) -> SQLite
 - Unscored roles take the points midpoint of their current grade, which assumes the grade is right. The readiness page shows how many people this affects
 - The job evaluation factors and grade bands are a demo framework in `rules/job_evaluation.json`, not Hay or Mercer methodology
 - Applying a cycle cannot be undone from the app. Back up the database first
-- One merit pool per country and function. No separate promotion or correction budgets, and no manager-level split below function heads
+- One pool per country and function per cycle. No separate promotion or correction budgets, and no manager-level split below function heads
+- Statutory top-ups use announced rates known on the day the cycle is checked. A rate announced later needs the compliance budget re-approved
+- Bonus targets come from the variable pay field. LTI grants are recorded as a value at grant; share prices, units and forfeiture are not modelled
+- Off-cycle requests have no budget of their own; the year's approved total is shown
 - Fonts: IBM Plex Sans, self-hosted under the SIL Open Font License (see `static/fonts`)
 
 ## Roadmap
@@ -95,4 +109,5 @@ HRIS CSV -> importer (mapping, validation) -> SQLite
 2. Rule editor with maker-checker approval
 3. Full state minimum wage coverage for India and the US
 4. Separate promotion and equity budgets, and manager-level allocation under function heads
-5. Budget simulator: cost to close breaches, range gaps and parity cases
+5. Email reminders for late budgets and letters sent from the app
+6. Budget simulator: cost to close breaches, range gaps and parity cases

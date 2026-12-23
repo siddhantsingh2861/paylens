@@ -15,6 +15,7 @@ from pydantic import BaseModel
 
 from . import analytics as A
 from . import auth, db, importer, merit, paymodel
+from . import compliance as C
 from . import roles as J
 from . import insights as I
 from . import rules as R
@@ -460,7 +461,7 @@ def employee(emp_id: str, as_of: str | None = None, user=Depends(current_user)):
         raise HTTPException(404, "No employee with that ID in your scope")
     data = I.profile(person, everyone, ctx, history.get(emp_id, []), I.cases_for(person, ctx), show_points=True)
     with db.connect() as con:
-        cycle = con.execute("SELECT id FROM cycles WHERE status IN ('open','closed') ORDER BY id DESC LIMIT 1").fetchone()
+        cycle = con.execute("SELECT id FROM cycles WHERE status IN ('open','closed') AND kind='salary_review' ORDER BY id DESC LIMIT 1").fetchone()
         if cycle:
             c = merit.load_cycle(con, cycle["id"])
             pool = con.execute('SELECT * FROM pools WHERE cycle_id=? AND country=? AND "function"=?',
@@ -470,6 +471,11 @@ def employee(emp_id: str, as_of: str | None = None, user=Depends(current_user)):
                              "pool_status": pool["status"] if pool else None,
                              "guideline": merit.guideline(c["matrix"], pool["budget_pct"], person["rating"], person["compa_ratio"]) if pool else None,
                              "proposal": dict(prop) if prop else None}
+        data["awards"] = [{**dict(r), "vesting": json.loads(r["vesting"] or "[]"), "kind_label": merit.KINDS.get(r["kind"], r["kind"])}
+                          for r in con.execute("SELECT a.*, c.name AS cycle FROM awards a JOIN cycles c ON c.id=a.cycle_id "
+                                               "WHERE a.emp_id=? ORDER BY a.effective_date DESC", (emp_id,))]
+        data["requests"] = [dict(r) for r in con.execute("SELECT * FROM requests WHERE emp_id=? ORDER BY id DESC", (emp_id,))]
+        data["can_request"] = user["role"] in ("admin", "function_head")
         db.audit(con, user["username"], "view employee", emp_id)
     return data
 
@@ -552,19 +558,54 @@ def _pool_summaries(con, cycle, people, proposals, owner=None):
     out = []
     for pool in con.execute(sql + ' ORDER BY "function", country', params):
         pool = dict(pool)
-        out.append(merit.summarise(pool, merit.pool_members(pool, people, cycle), proposals))
+        out.append(merit.summarise(pool, merit.pool_members(pool, people, cycle), proposals, cycle))
     return out
+
+
+def _fx(con):
+    return {r["currency"]: r["inr_per_unit"] for r in con.execute("SELECT * FROM fx")}
+
+
+def _statutory(cycle, pools, people, proposals, fx):
+    if cycle["kind"] != "salary_review":
+        return None
+    rules = R.load_rules()
+    result = merit.statutory(cycle, pools, people, proposals, rules["rules"], rules["eu_pay_transparency"])
+    to_inr = reporting(fx, "INR")
+    result["total_inr"] = round(sum(to_inr(i["topup"], i["currency"]) for i in result["items"]))
+    result["people"] = len(result["items"])
+    result.update(merit.compliance_state(cycle, result["total_inr"], result["people"]))
+    by_country = defaultdict(lambda: {"people": 0, "topup": 0.0, "currency": ""})
+    for i in result["items"]:
+        row = by_country[i["country"]]
+        row["people"] += 1
+        row["topup"] += i["topup"]
+        row["currency"] = i["currency"]
+    result["by_country"] = [{"country": k, **v, "topup": round(v["topup"]), "topup_inr": round(to_inr(v["topup"], v["currency"]))}
+                            for k, v in sorted(by_country.items())]
+    return result
+
+
+def _unfunded(stat, keys):
+    if not stat or stat["state"] in ("none", "approved"):
+        return []
+    return [i for i in stat["items"] if (i["country"], i["function"]) in keys]
+
+
+def _cycle_brief(cycle):
+    return {k: cycle[k] for k in ("id", "name", "kind", "status", "effective_date", "eligibility_cutoff", "stages")} | {
+        "kind_label": merit.KINDS[cycle["kind"]], "stage": merit.stage(cycle)}
 
 
 @app.get("/api/cycles")
 def cycles(user=Depends(merit_user)):
     with db.connect() as con:
         if user["role"] == "admin":
-            rows = con.execute("SELECT id, name, status, effective_date, eligibility_cutoff FROM cycles ORDER BY id DESC")
+            ids = [r["id"] for r in con.execute("SELECT id FROM cycles ORDER BY id DESC")]
         else:
-            rows = con.execute("SELECT DISTINCT c.id, c.name, c.status, c.effective_date, c.eligibility_cutoff FROM cycles c "
-                               "JOIN pools p ON p.cycle_id=c.id WHERE p.owner=? ORDER BY c.id DESC", (user["username"],))
-        return [dict(r) for r in rows]
+            ids = [r["id"] for r in con.execute("SELECT DISTINCT c.id FROM cycles c JOIN pools p ON p.cycle_id=c.id "
+                                                "WHERE p.owner=? AND c.status != 'draft' ORDER BY c.id DESC", (user["username"],))]
+        return [_cycle_brief(merit.load_cycle(con, i)) for i in ids]
 
 
 class Confirm(BaseModel):
@@ -575,54 +616,115 @@ class NewCycle(BaseModel):
     name: str
     effective_date: str
     eligibility_cutoff: str
+    kind: str = "salary_review"
     country_budgets: dict | None = None
+    stages: dict | None = None
+    settings: dict | None = None
+
+
+def _check_dates(values):
+    for v in values:
+        if v:
+            try:
+                date.fromisoformat(v)
+            except ValueError:
+                raise HTTPException(422, "Dates must be YYYY-MM-DD")
+
+
+def _clean_settings(kind, settings):
+    base = {**merit.DEFAULT_SETTINGS[kind]}
+    s = settings or {}
+    if kind == "bonus":
+        factor = s.get("company_factor", base["company_factor"])
+        if not isinstance(factor, (int, float)) or not 0 <= factor <= 2:
+            raise HTTPException(422, "Company factor must be between 0 and 2")
+        _check_dates([s.get("period_start"), s.get("period_end")])
+        base.update(company_factor=round(float(factor), 3), period_start=s.get("period_start", ""), period_end=s.get("period_end", ""))
+    if kind == "lti":
+        grades = s.get("grades", base["grades"])
+        if not isinstance(grades, dict) or not grades or not all(g in merit.GRADE_ORDER and isinstance(v, (int, float)) and 0 < v <= 200 for g, v in grades.items()):
+            raise HTTPException(422, "Give each eligible grade a target between 0% and 200% of fixed pay")
+        years = s.get("vesting_years", base["vesting_years"])
+        if not isinstance(years, int) or not 1 <= years <= 6:
+            raise HTTPException(422, "Vesting must be 1 to 6 years")
+        base.update(grades={g: float(v) for g, v in grades.items()}, vesting_years=years)
+    if kind in merit.AWARD_KINDS and "rating_factors" in s:
+        rf = s["rating_factors"]
+        if set(rf) != {"1", "2", "3", "4", "5"} or not all(isinstance(v, (int, float)) and 0 <= v <= 3 for v in rf.values()):
+            raise HTTPException(422, "Rating factors need a value from 0 to 3 for ratings 1 to 5")
+        base["rating_factors"] = {k: float(v) for k, v in rf.items()}
+    return base
 
 
 @app.get("/api/cycles/preview")
-def cycle_preview(cutoff: str, currency: str = "INR", user=Depends(admin_only)):
-    try:
-        date.fromisoformat(cutoff)
-    except ValueError:
-        raise HTTPException(422, "Cut-off must be YYYY-MM-DD")
+def cycle_preview(cutoff: str, currency: str = "INR", kind: str = "salary_review", company_factor: float = 1.0,
+                  user=Depends(admin_only)):
+    if kind not in merit.KINDS:
+        raise HTTPException(422, "Unknown cycle type")
+    _check_dates([cutoff])
     with db.connect() as con:
-        fx = {r["currency"]: r["inr_per_unit"] for r in con.execute("SELECT * FROM fx")}
+        fx = _fx(con)
     convert = reporting(fx, currency)
-    rows = sorted(merit.eligible_payroll(_everyone(), cutoff).values(), key=lambda r: r["country"])
+    settings = {"company_factor": company_factor} if kind == "bonus" else {}
+    cycle = {"kind": kind, "settings": {**merit.DEFAULT_SETTINGS[kind], **settings}}
+    rows = sorted(merit.eligible_payroll(_everyone(), cutoff, kind, settings).values(), key=lambda r: r["country"])
     for r in rows:
         r["payroll"] = round(r["payroll"])
         r["payroll_reporting"] = round(convert(r["payroll"], r["currency"]))
-        r["default_pct"] = merit.DEFAULT_BUDGETS.get(r["country"], merit.DEFAULT_BUDGET)
-    return {"currency": currency, "countries": rows}
+        r["default_pct"] = merit.default_pct(cycle, r["country"])
+    return {"currency": currency, "kind": kind, "countries": rows}
 
 
 @app.post("/api/cycles")
 def create_cycle(body: NewCycle, user=Depends(admin_only)):
-    try:
-        date.fromisoformat(body.effective_date), date.fromisoformat(body.eligibility_cutoff)
-    except ValueError:
-        raise HTTPException(422, "Dates must be YYYY-MM-DD")
+    if body.kind not in merit.KINDS:
+        raise HTTPException(422, "Unknown cycle type")
+    stages = {k: v for k, v in (body.stages or {}).items() if k in merit.STAGES and v}
+    _check_dates([body.effective_date, body.eligibility_cutoff, *stages.values()])
     if not body.name.strip():
         raise HTTPException(422, "Give the cycle a name")
+    settings = _clean_settings(body.kind, body.settings)
+    probe = {"kind": body.kind, "settings": settings}
+    limit = 30 if body.kind == "salary_review" else 200
+    people = _everyone()
+    defaults = {p["country"]: merit.default_pct(probe, p["country"]) for p in people}
     try:
-        budgets = {**merit.DEFAULT_BUDGETS, **merit.validate_budgets(body.country_budgets or {})}
+        budgets = {**defaults, **merit.validate_budgets(body.country_budgets or {}, limit)}
     except ValueError as exc:
         raise HTTPException(422, str(exc))
     with db.connect() as con:
-        cur = con.execute("INSERT INTO cycles (name, status, effective_date, eligibility_cutoff, matrix, country_budgets, created_by) "
-                          "VALUES (?,?,?,?,?,?,?)", (body.name.strip(), "draft", body.effective_date, body.eligibility_cutoff,
-                                                     json.dumps(merit.DEFAULT_MATRIX), json.dumps(budgets), user["username"]))
+        cur = con.execute("INSERT INTO cycles (name, status, effective_date, eligibility_cutoff, matrix, country_budgets, created_by, kind, stages, settings) "
+                          "VALUES (?,?,?,?,?,?,?,?,?,?)", (body.name.strip(), "draft", body.effective_date, body.eligibility_cutoff,
+                                                           json.dumps(merit.DEFAULT_MATRIX), json.dumps(budgets), user["username"],
+                                                           body.kind, json.dumps(stages), json.dumps(settings)))
         cycle = merit.load_cycle(con, cur.lastrowid)
-        merit.allocate(con, cycle, _everyone(), _heads(con), user["username"])
-        db.audit(con, user["username"], "create cycle", body.name)
+        merit.allocate(con, cycle, people, _heads(con), user["username"])
+        db.audit(con, user["username"], "create cycle", f"{merit.KINDS[body.kind]}: {body.name}")
     return {"id": cycle["id"]}
+
+
+def _applied_spend(con, cycle, convert):
+    if cycle["kind"] in merit.AWARD_KINDS:
+        rows = con.execute("SELECT * FROM awards WHERE cycle_id=?", (cycle["id"],)).fetchall()
+        spent = sum(convert(r["amount"], r["currency"]) for r in rows)
+        base = sum(convert(r["target"], r["currency"]) for r in rows)
+        return {"spent": spent, "base": base, "people": sum(r["amount"] > 0 for r in rows), "promotions": 0, "statutory": 0}
+    events = con.execute("SELECT h.*, e.currency FROM comp_history h JOIN employees e USING (emp_id) "
+                         "WHERE h.effective_date=? AND h.note LIKE ? AND h.event != 'Hire'",
+                         (cycle["effective_date"], cycle["name"] + "%")).fetchall()
+    merit_events = [e for e in events if e["event"] != "Statutory correction"]
+    return {"spent": sum(convert(e["fixed_after"] - e["fixed_before"], e["currency"]) for e in merit_events),
+            "base": sum(convert(e["fixed_before"], e["currency"]) for e in merit_events if e["event"] == "Annual revision"),
+            "people": len({e["emp_id"] for e in merit_events if (e["pct"] or 0) > 0}),
+            "promotions": sum(e["event"] == "Promotion" for e in merit_events),
+            "statutory": sum(convert(e["fixed_after"] - e["fixed_before"], e["currency"]) for e in events if e["event"] == "Statutory correction")}
 
 
 @app.get("/api/cycles/summary")
 def cycles_summary(currency: str = "INR", user=Depends(admin_only)):
     people = _everyone()
     with db.connect() as con:
-        fx = {r["currency"]: r["inr_per_unit"] for r in con.execute("SELECT * FROM fx")}
-        convert = reporting(fx, currency)
+        convert = reporting(_fx(con), currency)
         out = []
         for row in con.execute("SELECT id FROM cycles ORDER BY effective_date DESC, id DESC").fetchall():
             cycle = merit.load_cycle(con, row["id"])
@@ -630,28 +732,29 @@ def cycles_summary(currency: str = "INR", user=Depends(admin_only)):
             pools = _pool_summaries(con, cycle, people, proposals)
             budget = sum(convert(p["amount"], p["currency"]) for p in pools)
             if cycle["status"] == "applied":
-                events = con.execute("SELECT h.*, e.currency FROM comp_history h JOIN employees e USING (emp_id) "
-                                     "WHERE h.effective_date=? AND h.note LIKE ? AND h.event != 'Hire'",
-                                     (cycle["effective_date"], cycle["name"] + "%")).fetchall()
-                spent = sum(convert(e["fixed_after"] - e["fixed_before"], e["currency"]) for e in events)
-                payroll = sum(convert(e["fixed_before"], e["currency"]) for e in events if e["event"] == "Annual revision")
-                people_raised = len({e["emp_id"] for e in events if (e["pct"] or 0) > 0})
-                promotions = sum(e["event"] == "Promotion" for e in events)
+                done = _applied_spend(con, cycle, convert)
+                spent, base, raised, promotions = done["spent"], done["base"], done["people"], done["promotions"]
             else:
                 spent = sum(convert(p["spent"], p["currency"]) for p in pools)
-                by_id = {p["emp_id"]: p for p in people}
-                payroll = sum(convert(by_id[e]["fixed"], by_id[e]["currency"]) for e in proposals if e in by_id)
-                people_raised = sum(1 for pr in proposals.values() if merit.total_pct(pr) > 0)
+                base = sum(convert(p["payroll"], p["currency"]) for p in pools)
+                raised = sum(1 for pr in proposals.values() if (pr["award_pct"] if cycle["kind"] in merit.AWARD_KINDS else merit.total_pct(pr)) > 0)
                 promotions = sum(1 for pr in proposals.values() if pr["promotion"])
-            out.append({"id": cycle["id"], "name": cycle["name"], "status": cycle["status"],
-                        "effective_date": cycle["effective_date"], "eligibility_cutoff": cycle["eligibility_cutoff"],
-                        "created_by": cycle["created_by"], "created_at": cycle["created_at"],
+            out.append({**_cycle_brief(cycle), "created_by": cycle["created_by"], "created_at": cycle["created_at"],
                         "eligible": sum(p["headcount"] for p in pools), "pools": len(pools),
                         "approved": sum(p["status"] == "approved" for p in pools),
                         "budget": round(budget), "spent": round(spent), "used_pct": round(100 * spent / budget, 1) if budget else 0,
-                        "avg_increase": round(100 * spent / payroll, 2) if payroll else 0,
-                        "people_raised": people_raised, "promotions": promotions})
+                        "avg_increase": round(100 * spent / base, 2) if base else 0,
+                        "people_raised": raised, "promotions": promotions})
     return {"currency": currency, "cycles": out}
+
+
+def _tracker(cycle, pools):
+    due = cycle["stages"].get("propose_by")
+    today = date.today().isoformat()
+    for p in pools:
+        p["due"] = due
+        p["overdue"] = bool(due and today > due and cycle["status"] == "open" and p["status"] in merit.EDITABLE)
+    return pools
 
 
 @app.get("/api/cycles/{cycle_id}")
@@ -660,23 +763,65 @@ def cycle_detail(cycle_id: int, currency: str = "INR", user=Depends(admin_only))
     with db.connect() as con:
         cycle = _cycle_or_404(con, cycle_id)
         proposals = _proposals(con, cycle_id)
-        pools = _pool_summaries(con, cycle, people, proposals)
-        fx = {r["currency"]: r["inr_per_unit"] for r in con.execute("SELECT * FROM fx")}
+        pools = _tracker(cycle, _pool_summaries(con, cycle, people, proposals))
+        fx = _fx(con)
         heads = sorted(r["username"] for r in con.execute("SELECT username FROM users WHERE role='function_head'"))
     convert = reporting(fx, currency)
     for p in pools:
         p["amount_reporting"] = round(convert(p["amount"], p["currency"]))
         p["spent_reporting"] = round(convert(p["spent"], p["currency"]))
     by_id = {p["emp_id"]: p for p in people}
+    award = cycle["kind"] in merit.AWARD_KINDS
     rating_rows = []
     for r in range(1, 6):
-        vals = [merit.total_pct(pr) for e, pr in proposals.items() if e in by_id and int(by_id[e]["rating"] or 0) == r]
+        vals = [(pr["award_pct"] if award else merit.total_pct(pr)) for e, pr in proposals.items() if e in by_id and int(by_id[e]["rating"] or 0) == r]
         if vals:
             rating_rows.append({"rating": r, "n": len(vals), "avg": round(sum(vals) / len(vals), 2)})
-    return {"cycle": cycle, "pools": pools, "heads": heads, "checks": merit.checks(cycle, pools, people, proposals),
+    stat = _statutory(cycle, pools, people, proposals, fx) if cycle["status"] != "applied" else None
+    if stat:
+        for p in pools:
+            p["statutory"] = stat["by_pool"].get(f"{p['country']}|{p['function']}", {"topup": 0, "people": 0})
+        per = (fx.get(currency) or 1) if currency != "INR" else 1
+        stat["total_reporting"] = round(stat["total_inr"] / per)
+        for row in stat["by_country"]:
+            row["topup_reporting"] = round(row["topup_inr"] / per)
+    applied = None
+    if cycle["status"] == "applied":
+        with db.connect() as con:
+            applied = {k: round(v) for k, v in _applied_spend(con, cycle, convert).items()}
+    return {"cycle": {**cycle, "kind_label": merit.KINDS[cycle["kind"]], "stage": merit.stage(cycle)}, "pools": pools, "heads": heads,
+            "checks": merit.checks(cycle, pools, people, proposals), "statutory": stat, "applied": applied,
             "by_rating": rating_rows, "promotions": sum(1 for pr in proposals.values() if pr["promotion"]),
             "totals": {"amount": sum(p["amount_reporting"] for p in pools), "spent": sum(p["spent_reporting"] for p in pools),
-                       "pools": len(pools), "by_status": {s: sum(p["status"] == s for p in pools) for s in merit.POOL_STATES}}}
+                       "pools": len(pools), "overdue": sum(p["overdue"] for p in pools),
+                       "by_status": {s: sum(p["status"] == s for p in pools) for s in merit.POOL_STATES}}}
+
+
+@app.get("/api/cycles/{cycle_id}/calibration")
+def cycle_calibration(cycle_id: int, user=Depends(admin_only)):
+    people = _everyone()
+    with db.connect() as con:
+        cycle = _cycle_or_404(con, cycle_id)
+        proposals = _proposals(con, cycle_id)
+        pools = [dict(r) for r in con.execute("SELECT * FROM pools WHERE cycle_id=?", (cycle_id,))]
+    return {"cycle": _cycle_brief(cycle), **merit.calibration(cycle, pools, people, proposals)}
+
+
+@app.post("/api/cycles/{cycle_id}/compliance/approve")
+def approve_compliance(cycle_id: int, user=Depends(admin_only)):
+    people = _everyone()
+    with db.connect() as con:
+        cycle = _cycle_or_404(con, cycle_id)
+        if cycle["kind"] != "salary_review" or cycle["status"] == "applied":
+            raise HTTPException(409, "Only an unapplied salary review has a compliance budget")
+        proposals = _proposals(con, cycle_id)
+        pools = _pool_summaries(con, cycle, people, proposals)
+        stat = _statutory(cycle, pools, people, proposals, _fx(con))
+        settings = json.loads(con.execute("SELECT settings FROM cycles WHERE id=?", (cycle_id,)).fetchone()["settings"] or "{}")
+        settings["compliance_approved"] = {"by": user["username"], "at": merit.now(), "amount_inr": stat["total_inr"], "people": stat["people"]}
+        con.execute("UPDATE cycles SET settings=? WHERE id=?", (json.dumps(settings), cycle_id))
+        db.audit(con, user["username"], "approve compliance budget", f"{cycle['name']}: {stat['people']} people, INR {stat['total_inr']:,}")
+    return {"approved": settings["compliance_approved"]}
 
 
 class CycleUpdate(BaseModel):
@@ -686,12 +831,15 @@ class CycleUpdate(BaseModel):
     country_budgets: dict | None = None
     total_budget: float | None = None
     currency: str = "INR"
+    stages: dict | None = None
+    settings: dict | None = None
 
 
 @app.put("/api/cycles/{cycle_id}")
 def update_cycle(cycle_id: int, body: CycleUpdate, user=Depends(admin_only)):
     with db.connect() as con:
         cycle = _cycle_or_404(con, cycle_id)
+        limit = merit.max_pct(cycle)
         if cycle["status"] == "applied":
             raise HTTPException(409, "This cycle has been applied and can no longer change")
         if body.status and body.status not in ("draft", "open", "closed"):
@@ -703,29 +851,43 @@ def update_cycle(cycle_id: int, body: CycleUpdate, user=Depends(admin_only)):
             if not ok:
                 raise HTTPException(422, "The matrix needs five ratings with a multiplier from 0 to 5 for each compa-ratio band")
             cycle["matrix"]["rows"] = {k: [float(x) for x in v] for k, v in rows.items()}
+        if body.stages is not None:
+            stages = {k: v for k, v in body.stages.items() if k in merit.STAGES}
+            _check_dates(stages.values())
+            cycle["stages"] = {**cycle["stages"], **{k: v for k, v in stages.items() if v}}
+            for k, v in stages.items():
+                if not v:
+                    cycle["stages"].pop(k, None)
+        if body.settings is not None:
+            kept = {k: v for k, v in cycle["settings"].items() if k == "compliance_approved"}
+            merged = {**{k: v for k, v in cycle["settings"].items() if k != "compliance_approved"}, **body.settings}
+            cycle["settings"] = {**_clean_settings(cycle["kind"], merged), **kept}
+            if cycle["kind"] == "bonus" and "company_factor" in body.settings:
+                pct = round(100 * cycle["settings"]["company_factor"], 2)
+                cycle["country_budgets"] = {k: pct for k in cycle["country_budgets"]}
+                con.execute("UPDATE pools SET budget_pct=? WHERE cycle_id=?", (pct, cycle_id))
         if body.country_budgets is not None:
-            if not all(isinstance(v, (int, float)) and 0 <= v <= 30 for v in body.country_budgets.values()):
-                raise HTTPException(422, "Budgets must be between 0% and 30%")
+            if not all(isinstance(v, (int, float)) and 0 <= v <= limit for v in body.country_budgets.values()):
+                raise HTTPException(422, f"Budgets must be between 0% and {limit:g}%")
             cycle["country_budgets"].update({k: float(v) for k, v in body.country_budgets.items()})
             for country, pct in body.country_budgets.items():
                 con.execute("UPDATE pools SET budget_pct=? WHERE cycle_id=? AND country=?", (float(pct), cycle_id, country))
         if body.total_budget is not None:
-            fx = {r["currency"]: r["inr_per_unit"] for r in con.execute("SELECT * FROM fx")}
-            convert = reporting(fx, body.currency)
+            convert = reporting(_fx(con), body.currency)
             pools = [dict(r) for r in con.execute("SELECT * FROM pools WHERE cycle_id=?", (cycle_id,))]
             current = sum(convert(p["amount"], p["currency"]) for p in pools)
             if body.total_budget <= 0 or not current:
                 raise HTTPException(422, "Enter a total budget above zero")
             factor = body.total_budget / current
-            if any(p["budget_pct"] * factor > 30 for p in pools):
-                raise HTTPException(422, "That total would push some budgets above 30% of payroll")
+            if any(p["budget_pct"] * factor > limit for p in pools):
+                raise HTTPException(422, f"That total would push some budgets above {limit:g}%")
             for p in pools:
                 con.execute('UPDATE pools SET budget_pct=? WHERE cycle_id=? AND country=? AND "function"=?',
                             (round(p["budget_pct"] * factor, 4), cycle_id, p["country"], p["function"]))
             cycle["country_budgets"] = {k: round(v * factor, 2) for k, v in cycle["country_budgets"].items()}
-        con.execute("UPDATE cycles SET name=?, status=?, matrix=?, country_budgets=? WHERE id=?",
+        con.execute("UPDATE cycles SET name=?, status=?, matrix=?, country_budgets=?, stages=?, settings=? WHERE id=?",
                     ((body.name or cycle["name"]).strip(), body.status or cycle["status"], json.dumps(cycle["matrix"]),
-                     json.dumps(cycle["country_budgets"]), cycle_id))
+                     json.dumps(cycle["country_budgets"]), json.dumps(cycle["stages"]), json.dumps(cycle["settings"]), cycle_id))
         merit.allocate(con, merit.load_cycle(con, cycle_id), _everyone(), _heads(con), user["username"])
         db.audit(con, user["username"], "update cycle", f"{cycle_id} {body.status or ''}".strip())
     return {"ok": True}
@@ -737,7 +899,7 @@ def delete_cycle(cycle_id: int, body: Confirm, user=Depends(admin_only)):
         raise HTTPException(422, "Type DELETE to confirm")
     with db.connect() as con:
         cycle = _cycle_or_404(con, cycle_id)
-        for table in ("proposals", "pools"):
+        for table in ("proposals", "pools", "awards"):
             con.execute(f"DELETE FROM {table} WHERE cycle_id=?", (cycle_id,))
         con.execute("DELETE FROM cycles WHERE id=?", (cycle_id,))
         db.audit(con, user["username"], "delete cycle", f"{cycle['name']} ({cycle['status']})")
@@ -755,13 +917,14 @@ class PoolUpdate(BaseModel):
 def update_pools(cycle_id: int, body: list[PoolUpdate], user=Depends(admin_only)):
     with db.connect() as con:
         cycle = _cycle_or_404(con, cycle_id)
+        limit = merit.max_pct(cycle)
         if cycle["status"] == "applied":
             raise HTTPException(409, "This cycle has been applied and can no longer change")
         heads = {r["username"] for r in con.execute("SELECT username FROM users WHERE role='function_head'")}
         for item in body:
             if item.budget_pct is not None:
-                if item.budget_pct is not None and not 0 <= item.budget_pct <= 30:
-                    raise HTTPException(422, "Budget must be between 0% and 30%")
+                if not 0 <= item.budget_pct <= limit:
+                    raise HTTPException(422, f"Budget must be between 0% and {limit:g}%")
                 con.execute('UPDATE pools SET budget_pct=? WHERE cycle_id=? AND country=? AND "function"=?',
                             (item.budget_pct, cycle_id, item.country, item.function))
             if item.owner is not None:
@@ -788,8 +951,11 @@ def my_pools(cycle_id: int, user=Depends(merit_user)):
     people = _everyone()
     with db.connect() as con:
         cycle = _cycle_or_404(con, cycle_id)
-        pools = _pool_summaries(con, cycle, people, _proposals(con, cycle_id), None if user["role"] == "admin" else user["username"])
-    return {"cycle": {k: cycle[k] for k in ("id", "name", "status", "effective_date", "eligibility_cutoff", "matrix")}, "pools": pools}
+        if user["role"] != "admin" and cycle["status"] == "draft":
+            raise HTTPException(404, "No such cycle")
+        pools = _tracker(cycle, _pool_summaries(con, cycle, people, _proposals(con, cycle_id), None if user["role"] == "admin" else user["username"]))
+    return {"cycle": {**_cycle_brief(cycle), "matrix": cycle["matrix"], "settings": {k: v for k, v in cycle["settings"].items() if k != "compliance_approved"}},
+            "pools": pools}
 
 
 @app.get("/api/cycles/{cycle_id}/worksheet")
@@ -801,9 +967,10 @@ def worksheet(cycle_id: int, country: str, function: str, user=Depends(merit_use
         proposals = _proposals(con, cycle_id)
     members = merit.pool_members(pool, people, cycle)
     editable = cycle["status"] == "open" and (pool["status"] in merit.EDITABLE or user["role"] == "admin")
-    return {"cycle": {k: cycle[k] for k in ("id", "name", "status", "effective_date", "matrix")},
-            "pool": merit.summarise(pool, members, proposals), "editable": editable,
-            "rows": merit.worksheet_rows(pool, members, proposals, cycle)}
+    rules = R.load_rules()["rules"] if cycle["kind"] == "salary_review" else None
+    return {"cycle": {**_cycle_brief(cycle), "matrix": cycle["matrix"], "settings": {k: v for k, v in cycle["settings"].items() if k != "compliance_approved"}},
+            "pool": merit.summarise(pool, members, proposals, cycle), "editable": editable,
+            "rows": merit.worksheet_rows(pool, members, proposals, cycle, rules)}
 
 
 class ProposalRow(BaseModel):
@@ -812,6 +979,7 @@ class ProposalRow(BaseModel):
     promotion: bool = False
     promotion_pct: float = 0
     correction_pct: float = 0
+    award_pct: float = 0
     comment: str = ""
 
 
@@ -832,17 +1000,22 @@ def save_proposals(cycle_id: int, body: ProposalSave, user=Depends(merit_user)):
         if pool["status"] not in merit.EDITABLE and user["role"] != "admin":
             raise HTTPException(409, "This budget has been submitted. Ask the rewards team to return it for changes")
         members = {m["emp_id"]: m for m in merit.pool_members(pool, people, cycle)}
+        award = cycle["kind"] in merit.AWARD_KINDS
+        fields = ("award_pct",) if award else ("merit_pct", "promotion_pct", "correction_pct")
         for row in body.rows:
             if row.emp_id not in members:
                 raise HTTPException(422, f"{row.emp_id} is not in this budget")
-            for field, limit in merit.LIMITS.items():
+            for field in fields:
+                limit = merit.LIMITS[field]
                 if not 0 <= getattr(row, field) <= limit:
                     raise HTTPException(422, f"{row.emp_id}: {field.replace('_', ' ')} must be between 0 and {limit:g}%")
-            if row.promotion and not members[row.emp_id]["grade"] in merit.GRADE_ORDER[:-1]:
+            if not award and row.promotion and not members[row.emp_id]["grade"] in merit.GRADE_ORDER[:-1]:
                 raise HTTPException(422, f"{row.emp_id} is already in the top grade")
-            con.execute("INSERT OR REPLACE INTO proposals VALUES (?,?,?,?,?,?,?,?,?)",
-                        (cycle_id, row.emp_id, round(row.merit_pct, 2), int(row.promotion), round(row.promotion_pct if row.promotion else 0, 2),
-                         round(row.correction_pct, 2), row.comment[:300], user["username"], merit.now()))
+            con.execute("INSERT OR REPLACE INTO proposals (cycle_id, emp_id, merit_pct, promotion, promotion_pct, correction_pct, comment, "
+                        "updated_by, updated_at, award_pct) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                        (cycle_id, row.emp_id, 0 if award else round(row.merit_pct, 2), 0 if award else int(row.promotion),
+                         0 if award else round(row.promotion_pct if row.promotion else 0, 2), 0 if award else round(row.correction_pct, 2),
+                         row.comment[:300], user["username"], merit.now(), round(row.award_pct, 1) if award else 0))
         if pool["status"] in ("not_started", "returned"):
             con.execute('UPDATE pools SET status=\'draft\' WHERE cycle_id=? AND country=? AND "function"=?', (cycle_id, body.country, body.function))
         db.audit(con, user["username"], "save proposals", f"{body.function} {body.country}: {len(body.rows)}")
@@ -856,13 +1029,20 @@ class PoolAction(BaseModel):
     note: str = ""
 
 
+def _block_message(items, effective):
+    names = ", ".join(f"{i['name']} ({i['emp_id']})" for i in items[:3]) + (f" and {len(items) - 3} more" if len(items) > 3 else "")
+    return (f"{len(items)} {'person' if len(items) == 1 else 'people'} would be below a minimum wage on or after {effective}: {names}. "
+            "Approve the compliance budget first, so their statutory top-ups are funded.")
+
+
 @app.post("/api/cycles/{cycle_id}/pools/action")
 def pool_action(cycle_id: int, body: PoolAction, user=Depends(merit_user)):
     people = _everyone()
     with db.connect() as con:
         cycle = _cycle_or_404(con, cycle_id)
         pool = _pool_for(con, cycle_id, body.country, body.function, user)
-        summary = merit.summarise(pool, merit.pool_members(pool, people, cycle), _proposals(con, cycle_id))
+        proposals = _proposals(con, cycle_id)
+        summary = merit.summarise(pool, merit.pool_members(pool, people, cycle), proposals, cycle)
         moves = {"submit": (merit.EDITABLE, "submitted", ("admin", "function_head")),
                  "approve": (("submitted",), "approved", ("admin",)),
                  "return": (("submitted", "approved"), "returned", ("admin",))}
@@ -877,6 +1057,11 @@ def pool_action(cycle_id: int, body: PoolAction, user=Depends(merit_user)):
             raise HTTPException(409, f"This budget is {pool['status'].replace('_', ' ')}")
         if body.action == "submit" and summary["spent"] > pool["amount"] * 1.0001:
             raise HTTPException(409, f"Proposals use {summary['used_pct']}% of the budget. Bring them within 100% before submitting")
+        if body.action == "approve" and cycle["kind"] == "salary_review":
+            stat = _statutory(cycle, [summary], people, proposals, _fx(con))
+            blocked = _unfunded(stat, {(pool["country"], pool["function"])})
+            if blocked:
+                raise HTTPException(409, _block_message(blocked, cycle["effective_date"]))
         con.execute('UPDATE pools SET status=?, note=? WHERE cycle_id=? AND country=? AND "function"=?',
                     (to, body.note[:300], cycle_id, body.country, body.function))
         db.audit(con, user["username"], f"{body.action} budget", f"{body.function} {body.country}")
@@ -893,7 +1078,17 @@ def apply_cycle(cycle_id: int, body: Confirm, user=Depends(admin_only)):
         if cycle["status"] != "closed":
             raise HTTPException(409, "Close the cycle before applying it")
         pools = [dict(r) for r in con.execute("SELECT * FROM pools WHERE cycle_id=?", (cycle_id,))]
-        count = merit.apply(con, cycle, pools, people, _proposals(con, cycle_id), user["username"])
+        proposals = _proposals(con, cycle_id)
+        items = None
+        if cycle["kind"] == "salary_review":
+            summaries = _pool_summaries(con, cycle, people, proposals)
+            stat = _statutory(cycle, summaries, people, proposals, _fx(con))
+            approved_keys = {(p["country"], p["function"]) for p in pools if p["status"] == "approved"}
+            blocked = _unfunded(stat, approved_keys)
+            if blocked:
+                raise HTTPException(409, _block_message(blocked, cycle["effective_date"]))
+            items = stat["items"]
+        count = merit.apply(con, cycle, pools, people, proposals, user["username"], statutory_items=items)
         db.audit(con, user["username"], "apply cycle", f"{cycle['name']}: {count} people")
     return {"applied": count}
 
@@ -1158,3 +1353,276 @@ def readiness(user=Depends(admin_only)):
          f"{small:,} people ({100 * small / n:.0f}%) have fewer than {I.MIN_PEERS} peers in the same country, grade and function. PayLens widens to country and grade for them.")
     score = round(100 * sum(i["status"] == "done" for i in items) / len(items))
     return {"items": items, "score": score}
+
+
+REQUEST_TYPES = ("Promotion", "Market adjustment", "Retention")
+
+
+def _ranges():
+    with db.connect() as con:
+        models, _, _ = paymodel.get(con)
+        ranges, _ = paymodel.merged_ranges(con, models)
+    return ranges
+
+
+def _request_view(r, e, rules, ranges):
+    new_grade = r["new_grade"] or e["grade"]
+    new_fixed = e["fixed"] * (1 + (r["pct"] or 0) / 100)
+    band = R.range_for({**e, "grade": new_grade}, ranges)
+    start, end = C.window(r["effective_date"])
+    short, binding = C.topup(C.floors(e, rules, start, end), r["pct"] or 0)
+    needed = math.ceil(10 * (r["pct"] + 100 * short / e["fixed"])) / 10 if short > 0 and e["fixed"] else None
+    issues = []
+    if short > 0:
+        issues.append({"severity": "high", "blocking": True,
+                       "text": f"Still below the {binding['rule']} from {binding['from']}. At least {needed}% is needed."})
+    if band and new_fixed < band["min"]:
+        issues.append({"severity": "medium", "blocking": False, "text": f"New pay is below the {new_grade} range minimum of {C.money(band['min'], e['currency'])}."})
+    if band and new_fixed > band["max"]:
+        issues.append({"severity": "medium", "blocking": False, "text": f"New pay is above the {new_grade} range maximum of {C.money(band['max'], e['currency'])}."})
+    if (e["rating"] or 3) <= 2:
+        issues.append({"severity": "medium", "blocking": False, "text": f"Rated {int(e['rating'])}. Off-cycle raises usually go to strong performers."})
+    return {**r, "name": e["name"], "country": e["country"], "function": e["function"], "grade": e["grade"], "currency": e["currency"],
+            "fixed": e["fixed"], "new_fixed": round(new_fixed), "cost": round(new_fixed - e["fixed"]), "rating": e["rating"],
+            "compa": e["compa_ratio"], "new_compa": round(new_fixed / band["mid"], 2) if band else None, "issues": issues,
+            "blocked": any(i["blocking"] for i in issues)}
+
+
+@app.get("/api/requests")
+def list_requests(request: Request, status: str = "", user=Depends(current_user)):
+    people, fx = load_people(user, None, date.today())
+    by_id = {p["emp_id"]: p for p in people}
+    rules, ranges = R.load_rules()["rules"], _ranges()
+    with db.connect() as con:
+        raw = [dict(r) for r in con.execute("SELECT * FROM requests ORDER BY id DESC")]
+    rows = [_request_view(r, by_id[r["emp_id"]], rules, ranges) for r in raw if r["emp_id"] in by_id]
+    to_inr = reporting(fx, "INR")
+    year = str(date.today().year)
+    spend = sum(to_inr(r["cost"], r["currency"]) for r in rows if r["status"] == "approved" and (r["decided_at"] or "").startswith(year))
+    counts = {s: sum(r["status"] == s for r in rows) for s in ("pending", "approved", "rejected")}
+    shown = [r for r in rows if not status or r["status"] == status]
+    return {"rows": shown, "total": len(shown), "all": len(rows), "counts": counts, "spend_inr": round(spend),
+            "types": list(REQUEST_TYPES), "can_raise": user["role"] in ("admin", "function_head"), "can_decide": user["role"] == "admin"}
+
+
+class NewRequest(BaseModel):
+    emp_id: str
+    type: str
+    pct: float
+    effective_date: str
+    reason: str
+
+
+@app.post("/api/requests")
+def raise_request(body: NewRequest, user=Depends(current_user)):
+    if user["role"] not in ("admin", "function_head"):
+        raise HTTPException(403, "Only the rewards team and function heads raise requests")
+    if body.type not in REQUEST_TYPES:
+        raise HTTPException(422, "Pick a request type")
+    if not 0 < body.pct <= 50:
+        raise HTTPException(422, "The increase must be above 0% and at most 50%")
+    _check_dates([body.effective_date])
+    if len(body.reason.strip()) < 10:
+        raise HTTPException(422, "Give a reason of at least a short sentence")
+    people, _ = load_people(user, None, date.today())
+    e = next((p for p in people if p["emp_id"] == body.emp_id), None)
+    if not e:
+        raise HTTPException(404, "No employee with that ID in your scope")
+    new_grade = None
+    if body.type == "Promotion":
+        if e["grade"] not in merit.GRADE_ORDER[:-1]:
+            raise HTTPException(422, f"{e['name']} is already in the top grade")
+        new_grade = merit.GRADE_ORDER[merit.GRADE_ORDER.index(e["grade"]) + 1]
+    with db.connect() as con:
+        if con.execute("SELECT 1 FROM requests WHERE emp_id=? AND status='pending'", (body.emp_id,)).fetchone():
+            raise HTTPException(409, f"{e['name']} already has a request waiting for a decision")
+        cur = con.execute("INSERT INTO requests (emp_id, type, new_grade, pct, effective_date, reason, requested_by) VALUES (?,?,?,?,?,?,?)",
+                          (body.emp_id, body.type, new_grade, round(body.pct, 2), body.effective_date, body.reason.strip()[:600], user["username"]))
+        db.audit(con, user["username"], "raise request", f"{body.type} {body.emp_id} {body.pct}%")
+    return {"id": cur.lastrowid}
+
+
+class Decision(BaseModel):
+    decision: str
+    note: str = ""
+
+
+@app.post("/api/requests/{request_id}/decide")
+def decide_request(request_id: int, body: Decision, user=Depends(admin_only)):
+    if body.decision not in ("approve", "reject"):
+        raise HTTPException(422, "Decision must be approve or reject")
+    people, _ = load_people(user, None, date.today())
+    by_id = {p["emp_id"]: p for p in people}
+    with db.connect() as con:
+        row = con.execute("SELECT * FROM requests WHERE id=?", (request_id,)).fetchone()
+        if not row:
+            raise HTTPException(404, "No such request")
+        r = dict(row)
+        if r["status"] != "pending":
+            raise HTTPException(409, f"This request was already {r['status']}")
+        e = by_id[r["emp_id"]]
+        if body.decision == "reject":
+            if len(body.note.strip()) < 5:
+                raise HTTPException(422, "Say why it was rejected, so the requester knows")
+        else:
+            view = _request_view(r, e, R.load_rules()["rules"], _ranges())
+            if view["blocked"]:
+                raise HTTPException(409, next(i["text"] for i in view["issues"] if i["blocking"]))
+            factor = 1 + r["pct"] / 100
+            event = "Promotion" if r["type"] == "Promotion" else "Correction"
+            con.execute("INSERT INTO comp_history VALUES (?,?,?,?,?,?,?,?,?)",
+                        (e["emp_id"], r["effective_date"], event, e["grade"], r["new_grade"] or e["grade"], round(e["fixed"]),
+                         round(e["fixed"] * factor), r["pct"], f"Off-cycle {r['type'].lower()}. {r['reason']}"[:300]))
+            con.execute("UPDATE employees SET base=?, da=?, allowances=?, grade=? WHERE emp_id=?",
+                        (round(e["base"] * factor), round((e["da"] or 0) * factor), round((e["allowances"] or 0) * factor),
+                         r["new_grade"] or e["grade"], e["emp_id"]))
+        con.execute("UPDATE requests SET status=?, decided_by=?, decided_at=?, decision_note=? WHERE id=?",
+                    ("approved" if body.decision == "approve" else "rejected", user["username"], merit.now(), body.note.strip()[:300], request_id))
+        db.audit(con, user["username"], f"{body.decision} request", f"{r['type']} {r['emp_id']}")
+    return {"status": "approved" if body.decision == "approve" else "rejected"}
+
+
+@app.get("/api/home")
+def home(currency: str = "INR", user=Depends(not_function_head)):
+    today = date.today()
+    people, everyone, fx, _, ctx = load_full(user, None, today)
+    convert = reporting(fx, currency)
+    rules = R.load_rules()
+    out = {"currency": currency, "cycles": [], "approvals": [], "requests_pending": 0}
+    next_effective = None
+    if user["role"] == "admin":
+        with db.connect() as con:
+            for row in con.execute("SELECT id FROM cycles WHERE status != 'applied' ORDER BY effective_date, id").fetchall():
+                cycle = merit.load_cycle(con, row["id"])
+                proposals = _proposals(con, cycle["id"])
+                pools = _tracker(cycle, _pool_summaries(con, cycle, everyone, proposals))
+                budget = sum(convert(p["amount"], p["currency"]) for p in pools)
+                spent = sum(convert(p["spent"], p["currency"]) for p in pools)
+                stat = _statutory(cycle, pools, everyone, proposals, fx) if cycle["kind"] == "salary_review" else None
+                if cycle["kind"] == "salary_review" and (next_effective is None or cycle["effective_date"] < next_effective):
+                    next_effective = cycle["effective_date"]
+                out["cycles"].append({**_cycle_brief(cycle), "budget": round(budget), "spent": round(spent),
+                                      "used_pct": round(100 * spent / budget, 1) if budget else 0, "pools": len(pools),
+                                      "by_status": {s: sum(p["status"] == s for p in pools) for s in merit.POOL_STATES},
+                                      "overdue": [{"owner": p["owner"], "function": p["function"], "country": p["country"]} for p in pools if p["overdue"]],
+                                      "statutory": {"people": stat["people"], "state": stat["state"], "total": round(convert(stat["total_inr"], "INR"))} if stat else None})
+                out["approvals"] += [{"cycle_id": cycle["id"], "cycle": cycle["name"], "function": p["function"], "country": p["country"],
+                                      "owner": p["owner"], "spent": p["spent"], "amount": p["amount"], "currency": p["currency"], "used_pct": p["used_pct"]}
+                                     for p in pools if p["status"] == "submitted" and cycle["status"] == "open"]
+            out["requests_pending"] = con.execute("SELECT count(*) FROM requests WHERE status='pending'").fetchone()[0]
+            out["recent"] = [_cycle_brief(merit.load_cycle(con, r["id"])) for r in
+                             con.execute("SELECT id FROM cycles WHERE status='applied' ORDER BY effective_date DESC LIMIT 3")]
+    breach = lambda p, day: any(f["severity"] == "breach" for f in R.statutory_findings(p, rules["rules"], day))
+    upcoming = []
+    for rule in rules["rules"]:
+        start = date.fromisoformat(rule["effective_from"])
+        if today < start <= today.replace(year=today.year + 1) and rule["type"].startswith("min_") and rule["severity"] == "breach":
+            affected = sum(1 for p in people if p["country"] == rule["country"] and not breach(p, today) and breach(p, start))
+            upcoming.append({"country": rule["country"], "rule": rule["name"], "from": rule["effective_from"], "amount": rule["amount"],
+                             "unit": C.UNITS[rule["type"]], "affected": affected})
+    out["compliance"] = {"today": sum(1 for p in people if breach(p, today)),
+                         "next_effective": next_effective,
+                         "at_next": sum(1 for p in people if breach(p, date.fromisoformat(next_effective))) if next_effective else None,
+                         "upcoming": sorted(upcoming, key=lambda u: u["from"])}
+    with_range = [p for p in people if p["compa_ratio"] is not None]
+    cases = I.all_cases(people, ctx)
+    out["health"] = {"people": len(people), "avg_compa": round(float(sum(p["compa_ratio"] for p in with_range) / len(with_range)), 2) if with_range else None,
+                     "below_min": sum(p["status"] == "below" for p in people), "above_max": sum(p["status"] == "above" for p in people),
+                     "with_cases": len({c["emp_id"] for c in cases})}
+    return out
+
+
+def _letter_body(cycle, e, draft, con, proposal, topup):
+    from html import escape as h
+    first = h(e["name"].split()[0])
+    rows, intro = [], ""
+    if cycle["kind"] == "salary_review":
+        if draft:
+            pct = merit.total_pct(proposal or {})
+            before, steps = e["fixed"], []
+            if proposal and proposal.get("merit_pct"):
+                steps.append(("Merit increase", proposal["merit_pct"]))
+            if proposal and proposal.get("promotion"):
+                steps.append((f"Promotion to {merit.GRADE_ORDER[merit.GRADE_ORDER.index(e['grade']) + 1]}", proposal["promotion_pct"]))
+            if proposal and proposal.get("correction_pct"):
+                steps.append(("Market correction", proposal["correction_pct"]))
+            after = before * (1 + pct / 100) + topup
+            new_grade = merit.GRADE_ORDER[merit.GRADE_ORDER.index(e["grade"]) + 1] if proposal and proposal.get("promotion") else e["grade"]
+        else:
+            events = con.execute("SELECT * FROM comp_history WHERE emp_id=? AND effective_date=? AND note LIKE ? ORDER BY rowid",
+                                 (e["emp_id"], cycle["effective_date"], cycle["name"] + "%")).fetchall()
+            if not events:
+                return None
+            before, after, new_grade = events[0]["fixed_before"], events[-1]["fixed_after"], events[-1]["grade_to"]
+            steps = [({"Annual revision": "Merit increase", "Promotion": f"Promotion to {ev['grade_to']}", "Correction": "Market correction",
+                       "Statutory correction": "Adjustment to the statutory minimum"}.get(ev["event"], ev["event"]), ev["pct"]) for ev in events]
+            topup = 0
+        if topup > 0:
+            steps.append(("Adjustment to the statutory minimum", round(100 * topup / (after - topup), 2)))
+        intro = (f"Following the {h(cycle['name'])}, your annual fixed pay changes from <strong>{C.money(before, e['currency'])}</strong> "
+                 f"to <strong>{C.money(after, e['currency'])}</strong>, an increase of {100 * (after / before - 1):.1f}%, effective {cycle['effective_date']}.")
+        if new_grade != e["grade"] or (not draft and any("Promotion" in s[0] for s in steps)):
+            intro += f" Your grade becomes <strong>{h(new_grade)}</strong>."
+        rows = [(h(name), f"{pct:.2f}%") for name, pct in steps if pct]
+    else:
+        if draft:
+            target, pct = merit.target(cycle, e), (proposal or {}).get("award_pct") or 0
+            amount, vest = target * pct / 100, merit.vesting(cycle, target * pct / 100) if cycle["kind"] == "lti" else []
+        else:
+            a = con.execute("SELECT * FROM awards WHERE cycle_id=? AND emp_id=?", (cycle["id"], e["emp_id"])).fetchone()
+            if not a:
+                return None
+            target, pct, amount, vest = a["target"], a["pct"], a["amount"], json.loads(a["vesting"] or "[]")
+        if cycle["kind"] == "bonus":
+            intro = (f"Your bonus under the {h(cycle['name'])} is <strong>{C.money(amount, e['currency'])}</strong>, "
+                     f"{pct:.0f}% of your target of {C.money(target, e['currency'])}. It will be paid on {cycle['effective_date']}.")
+            rows = [("Target bonus", C.money(target, e["currency"])), ("Company factor", f"{cycle['settings']['company_factor']:.2f}"),
+                    ("Payout, % of target", f"{pct:.0f}%"), ("Bonus", C.money(amount, e["currency"]))]
+        else:
+            intro = (f"Under the {h(cycle['name'])}, you have been granted {h(cycle['settings'].get('instrument', 'a long-term incentive'))} "
+                     f"worth <strong>{C.money(amount, e['currency'])}</strong> at grant, dated {cycle['effective_date']}. It vests as shown below, "
+                     "as long as you are still employed on each date.")
+            rows = [(f"Vests {v['date']}", C.money(v["amount"], e["currency"])) for v in vest]
+    table = "".join(f"<tr><th>{a}</th><td>{b}</td></tr>" for a, b in rows)
+    flag = '<p class="draft">Draft. Not yet applied.</p>' if draft else ""
+    table_html = f"<table>{table}</table>" if table else ""
+    return (f'<article class="letter">{flag}'
+            f'<header><p class="org">PayLens Demo Co.</p><p>Private and confidential</p><p>{cycle["effective_date"]}</p></header>'
+            f'<p>{h(e["name"])} ({h(e["emp_id"])})<br>{h(e["designation"])}, {h(e["function"])}, {h(e["location"])}</p>'
+            f'<p>Dear {first},</p><p>{intro}</p>{table_html}'
+            '<p>Thank you for your contribution this year. If you have questions, speak to your manager or the rewards team.</p>'
+            '<p class="sign">Rewards team</p><footer>Generated by PayLens. Every person and figure in this demo is synthetic.</footer></article>')
+
+
+@app.get("/api/letters/{cycle_id}")
+def letters(cycle_id: int, emp_id: str = "", country: str = "", function: str = "", user=Depends(merit_user)):
+    people = _everyone()
+    with db.connect() as con:
+        cycle = _cycle_or_404(con, cycle_id)
+        pools = [dict(r) for r in con.execute("SELECT * FROM pools WHERE cycle_id=?", (cycle_id,))]
+        if user["role"] != "admin":
+            pools = [p for p in pools if p["owner"] == user["username"]]
+        open_pools = {(p["country"], p["function"]) for p in pools if cycle["status"] == "applied" or p["status"] == "approved"}
+        if not open_pools:
+            raise HTTPException(409, "Letters are ready once a budget is approved")
+        proposals = _proposals(con, cycle_id)
+        draft = cycle["status"] != "applied"
+        topups = {}
+        if draft and cycle["kind"] == "salary_review":
+            stat = _statutory(cycle, [merit.summarise(p, merit.pool_members(p, people, cycle), proposals, cycle) for p in pools],
+                              people, proposals, _fx(con))
+            topups = {i["emp_id"]: i["topup"] for i in stat["items"]}
+        chosen = [p for p in people if (p["country"], p["function"]) in open_pools and merit.eligible(p, cycle)
+                  and (not emp_id or p["emp_id"] == emp_id) and (not country or p["country"] == country) and (not function or p["function"] == function)
+                  and (p["emp_id"] in proposals or p["emp_id"] in topups or not draft)]
+        if not chosen:
+            raise HTTPException(404, "No letters match")
+        bodies = [b for b in (_letter_body(cycle, p, draft, con, proposals.get(p["emp_id"]), topups.get(p["emp_id"], 0)) for p in chosen) if b]
+        db.audit(con, user["username"], "letters", f"{cycle['name']}: {len(bodies)}")
+    if not bodies:
+        raise HTTPException(404, "No letters match")
+    from html import escape as h
+    page = (f'<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>{h(cycle["name"])} letters</title>'
+            f'<link rel="stylesheet" href="/static/letter.css"></head><body><p class="hint">{len(bodies)} letter{"s" if len(bodies) != 1 else ""}. '
+            'Use your browser\'s Print command to save as PDF. Each letter starts on a new page.</p>' + "".join(bodies) + "</body></html>")
+    return Response(page, media_type="text/html")

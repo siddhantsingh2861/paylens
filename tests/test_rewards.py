@@ -50,44 +50,50 @@ def test_insights_show_pay_for_performance(app):
     assert eq["compa_by_grade"] and eq["groups"] and eq["promotion"]["Female"]["n"] > 0
 
 
+def review(c):
+    return next(x["id"] for x in c.get("/api/cycles").json() if x["kind"] == "salary_review")
+
+
 def test_merit_permissions(app):
     sales, analyst = client(app, "sales.head"), client(app, "india.hr")
+    rid = review(client(app, "admin"))
     assert analyst.get("/api/cycles").status_code == 403
-    assert sales.get("/api/cycles/1").status_code == 403
-    assert sales.get("/api/cycles/1/worksheet?country=India&function=Technology").status_code == 403
-    pools = sales.get("/api/cycles/1/pools").json()["pools"]
+    assert sales.get(f"/api/cycles/{rid}").status_code == 403
+    assert sales.get(f"/api/cycles/{rid}/worksheet?country=India&function=Technology").status_code == 403
+    pools = sales.get(f"/api/cycles/{rid}/pools").json()["pools"]
     assert pools and {p["owner"] for p in pools} == {"sales.head"}
 
 
 def test_merit_flow_end_to_end(app):
     admin, ops = client(app, "admin"), client(app, "ops.head")
-    sheet = ops.get("/api/cycles/1/worksheet?country=Spain&function=Operations").json()
+    rid = review(admin)
+    sheet = ops.get(f"/api/cycles/{rid}/worksheet?country=Spain&function=Operations").json()
     assert sheet["editable"] and sheet["pool"]["status"] == "not_started"
     rows = sheet["rows"]
     too_much = {"country": "Spain", "function": "Operations", "rows": [{"emp_id": rows[0]["emp_id"], "merit_pct": 31}]}
-    assert ops.put("/api/cycles/1/proposals", json=too_much).status_code == 422
+    assert ops.put(f"/api/cycles/{rid}/proposals", json=too_much).status_code == 422
     big = {"country": "Spain", "function": "Operations", "rows": [{"emp_id": r["emp_id"], "merit_pct": 20} for r in rows]}
-    assert ops.put("/api/cycles/1/proposals", json=big).status_code == 200
+    assert ops.put(f"/api/cycles/{rid}/proposals", json=big).status_code == 200
     submit = {"country": "Spain", "function": "Operations", "action": "submit"}
-    assert ops.post("/api/cycles/1/pools/action", json=submit).status_code == 409
+    assert ops.post(f"/api/cycles/{rid}/pools/action", json=submit).status_code == 409
     target = rows[0]
     fair = {"country": "Spain", "function": "Operations",
             "rows": [{"emp_id": r["emp_id"], "merit_pct": r["guideline"]} for r in rows[1:]] +
                     [{"emp_id": target["emp_id"], "merit_pct": 2, "correction_pct": 3, "comment": "Parity fix"}]}
-    assert ops.put("/api/cycles/1/proposals", json=fair).status_code == 200
-    assert ops.post("/api/cycles/1/pools/action", json=submit).json()["status"] == "submitted"
-    assert ops.put("/api/cycles/1/proposals", json=fair).status_code == 409
-    assert ops.post("/api/cycles/1/pools/action", json={**submit, "action": "approve"}).status_code == 403
-    assert admin.post("/api/cycles/1/pools/action", json={**submit, "action": "approve"}).json()["status"] == "approved"
-    assert admin.post("/api/cycles/1/apply", json={"confirm": "APPLY"}).status_code == 409
-    assert admin.put("/api/cycles/1", json={"status": "closed"}).status_code == 200
-    assert admin.post("/api/cycles/1/apply", json={"confirm": "nope"}).status_code == 422
-    applied = admin.post("/api/cycles/1/apply", json={"confirm": "APPLY"}).json()["applied"]
+    assert ops.put(f"/api/cycles/{rid}/proposals", json=fair).status_code == 200
+    assert ops.post(f"/api/cycles/{rid}/pools/action", json=submit).json()["status"] == "submitted"
+    assert ops.put(f"/api/cycles/{rid}/proposals", json=fair).status_code == 409
+    assert ops.post(f"/api/cycles/{rid}/pools/action", json={**submit, "action": "approve"}).status_code == 403
+    assert admin.post(f"/api/cycles/{rid}/pools/action", json={**submit, "action": "approve"}).json()["status"] == "approved"
+    assert admin.post(f"/api/cycles/{rid}/apply", json={"confirm": "APPLY"}).status_code == 409
+    assert admin.put(f"/api/cycles/{rid}", json={"status": "closed"}).status_code == 200
+    assert admin.post(f"/api/cycles/{rid}/apply", json={"confirm": "nope"}).status_code == 422
+    applied = admin.post(f"/api/cycles/{rid}/apply", json={"confirm": "APPLY"}).json()["applied"]
     assert applied == len(rows)
     after = admin.get(f"/api/employee/{target['emp_id']}").json()
     assert abs(after["fixed"] - target["fixed"] * 1.02 * 1.03) < 3
     assert [e["event"] for e in after["events"][-2:]] == ["Annual revision", "Correction"]
-    assert admin.put("/api/cycles/1", json={"status": "open"}).status_code == 409
+    assert admin.put(f"/api/cycles/{rid}", json={"status": "open"}).status_code == 409
 
 
 def test_admin_budget_controls(app):

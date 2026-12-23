@@ -209,9 +209,9 @@ def seed(password: str | None = None, reset: bool = True):
     db.init()
     with db.connect() as con:
         if reset:
-            for table in ("employees", "pay_ranges", "fx", "users", "sessions", "audit", "comp_history", "cycles", "pools", "proposals", "role_profiles"):
+            for table in ("employees", "pay_ranges", "fx", "users", "sessions", "audit", "comp_history", "cycles", "pools", "proposals", "role_profiles", "awards", "requests"):
                 con.execute(f"DELETE FROM {table}")
-            con.execute("DELETE FROM sqlite_sequence WHERE name='cycles'")
+            con.execute("DELETE FROM sqlite_sequence WHERE name IN ('cycles', 'requests')")
         rng = random.Random(7)
         employees = build_employees(rng)
         db.insert_employees(con, employees)
@@ -232,18 +232,83 @@ USERS = [("admin", "admin", "", "", ""), ("india.hr", "analyst", "India", "", ""
          ("hr.head", "function_head", "", "", "HR")]
 
 
-def seed_cycle(con):
+def _new_cycle(con, name, kind, status, effective, cutoff, budgets, stages, settings):
     import json
-    con.execute("INSERT INTO cycles (name, status, effective_date, eligibility_cutoff, matrix, country_budgets, created_by) "
-                "VALUES (?,?,?,?,?,?,?)", ("Annual review 2027", "open", "2027-04-01", "2026-09-30",
-                                           json.dumps(merit.DEFAULT_MATRIX), json.dumps(merit.DEFAULT_BUDGETS), "admin"))
-    cycle = merit.load_cycle(con, con.execute("SELECT max(id) FROM cycles").fetchone()[0])
+    con.execute("INSERT INTO cycles (name, status, effective_date, eligibility_cutoff, matrix, country_budgets, created_by, kind, stages, settings) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?)", (name, status, effective, cutoff, json.dumps(merit.DEFAULT_MATRIX), json.dumps(budgets),
+                                                 "admin", kind, json.dumps(stages), json.dumps(settings)))
+    return merit.load_cycle(con, con.execute("SELECT max(id) FROM cycles").fetchone()[0])
+
+
+def _propose(con, cycle_id, emp_id, **values):
+    cols = ["cycle_id", "emp_id", "merit_pct", "promotion", "promotion_pct", "correction_pct", "comment", "updated_by", "updated_at", "award_pct"]
+    row = {"cycle_id": cycle_id, "emp_id": emp_id, "merit_pct": 0, "promotion": 0, "promotion_pct": 0, "correction_pct": 0,
+           "comment": "", "updated_by": "seed", "updated_at": merit.now(), "award_pct": 0, **values}
+    con.execute(f"INSERT OR REPLACE INTO proposals ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})", [row[c] for c in cols])
+
+
+def _apply_awards(con, cycle, people, rng):
+    import json
+    scales = merit.award_scales(cycle, people)
+    for p in people:
+        if not merit.eligible(p, cycle):
+            continue
+        guide = merit.award_guideline(cycle, 96 * cycle["settings"].get("company_factor", 1.0), p["rating"], scales.get((p["country"], p["function"]), 1.0))
+        pct = max(0.0, round(guide + rng.choice([-10, -5, 0, 0, 0, 5, 10]), 1)) if guide else 0.0
+        target = merit.target(cycle, p)
+        amount = round(target * pct / 100)
+        vest = merit.vesting(cycle, amount) if cycle["kind"] == "lti" else []
+        _propose(con, cycle["id"], p["emp_id"], award_pct=pct)
+        con.execute("INSERT OR REPLACE INTO awards VALUES (?,?,?,?,?,?,?,?,?)",
+                    (cycle["id"], p["emp_id"], cycle["kind"], cycle["effective_date"], p["currency"], round(target), pct, amount, json.dumps(vest)))
+    con.execute("UPDATE pools SET status='approved' WHERE cycle_id=?", (cycle["id"],))
+
+
+def _request(con, person, kind, pct, effective, reason, by, status="pending", decided_by=None, note=""):
+    new_grade = merit.GRADE_ORDER[merit.GRADE_ORDER.index(person["grade"]) + 1] if kind == "Promotion" else None
+    con.execute("INSERT INTO requests (emp_id, type, new_grade, pct, effective_date, reason, status, requested_by, requested_at, "
+                "decided_by, decided_at, decision_note) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                (person["emp_id"], kind, new_grade, pct, effective, reason, status, by, "2026-11-20 10:00:00",
+                 decided_by, "2026-11-25 09:30:00" if decided_by else None, note))
+    if status == "approved":
+        factor = 1 + pct / 100
+        con.execute("INSERT INTO comp_history VALUES (?,?,?,?,?,?,?,?,?)",
+                    (person["emp_id"], effective, "Promotion" if kind == "Promotion" else "Correction", person["grade"], new_grade or person["grade"],
+                     round(person["fixed"]), round(person["fixed"] * factor), pct, f"Off-cycle {kind.lower()}. {reason}"))
+        con.execute("UPDATE employees SET base=?, da=?, allowances=?, grade=? WHERE emp_id=?",
+                    (round(person["base"] * factor), round((person["da"] or 0) * factor), round((person["allowances"] or 0) * factor),
+                     new_grade or person["grade"], person["emp_id"]))
+
+
+def seed_cycle(con):
     models, _, _ = paymodel.get(con)
     ranges, _ = paymodel.merged_ranges(con, models)
     people = analytics.enrich(con.execute("SELECT * FROM employees").fetchall(), ranges, R.load_rules(), SEED_DATE)
     heads = {f: u for u, role, _, _, f in USERS if role == "function_head"}
-    merit.allocate(con, cycle, people, heads, "admin")
     rng = random.Random(3)
+    full = {c: 100.0 for c in COUNTRIES}
+
+    bonus = _new_cycle(con, "Annual bonus 2025-26", "bonus", "applied", "2026-06-30", "2026-03-31", full,
+                       {"propose_by": "2026-05-15", "approve_by": "2026-06-10"},
+                       {"company_factor": 1.0, "period_start": "2025-04-01", "period_end": "2026-03-31"})
+    merit.allocate(con, bonus, people, heads, "admin")
+    _apply_awards(con, bonus, people, rng)
+    lti = _new_cycle(con, "Long-term incentive grant 2026", "lti", "applied", "2026-07-01", "2026-03-31", full,
+                     {"propose_by": "2026-05-31", "approve_by": "2026-06-20"}, {})
+    merit.allocate(con, lti, people, heads, "admin")
+    _apply_awards(con, lti, people, rng)
+
+    for p in sorted(people, key=lambda p: p["emp_id"]):
+        if p["function"] == "Operations" and p["country"] == "United Kingdom" and (p["rating"] or 0) >= 4 and p["compa_ratio"] and p["compa_ratio"] < 0.95:
+            _request(con, p, "Retention", 6.0, "2026-12-01", "Competing offer from a logistics firm. Key person on the Manchester site.",
+                     "ops.head", "approved", "admin", "Approved. Retention risk confirmed with the site lead.")
+            break
+    people = analytics.enrich(con.execute("SELECT * FROM employees").fetchall(), ranges, R.load_rules(), SEED_DATE)
+    by_id = {p["emp_id"]: p for p in people}
+
+    cycle = _new_cycle(con, "Annual review 2027", "salary_review", "open", "2027-04-01", "2026-09-30", merit.DEFAULT_BUDGETS,
+                       {"propose_by": "2027-01-31", "approve_by": "2027-02-28"}, {})
+    merit.allocate(con, cycle, people, heads, "admin")
     for p in people:
         tech = p["function"] == "Technology"
         if not merit.eligible(p, cycle) or not (tech or (p["function"] == "Sales" and p["country"] == "India" and rng.random() < 0.7)):
@@ -251,10 +316,28 @@ def seed_cycle(con):
         pct = merit.guideline(cycle["matrix"], cycle["country_budgets"][p["country"]], p["rating"], p["compa_ratio"])
         pct = max(0.0, round(pct + rng.choice([-1, -0.5, 0, 0, 0, 0.5, 1]) * (0.6 if p["gender"] == "Female" else 0.3), 1))
         promote = int((p["rating"] or 0) >= 4 and p["grade"] != "G6" and rng.random() < 0.12)
-        con.execute("INSERT INTO proposals VALUES (?,?,?,?,?,?,?,?,?)",
-                    (cycle["id"], p["emp_id"], pct, promote, 10.0 if promote else 0, 0, "", "seed", merit.now()))
+        _propose(con, cycle["id"], p["emp_id"], merit_pct=pct, promotion=promote, promotion_pct=10.0 if promote else 0)
     con.execute("UPDATE pools SET status='submitted' WHERE cycle_id=? AND \"function\"='Technology'", (cycle["id"],))
     con.execute("UPDATE pools SET status='draft' WHERE cycle_id=? AND \"function\"='Sales' AND country='India'", (cycle["id"],))
+
+    nxt = _new_cycle(con, "Annual bonus 2026-27", "bonus", "draft", "2027-06-30", "2027-03-31", full,
+                     {"propose_by": "2027-05-15", "approve_by": "2027-06-10"},
+                     {"company_factor": 1.0, "period_start": "2026-04-01", "period_end": "2027-03-31"})
+    merit.allocate(con, nxt, people, heads, "admin")
+
+    pick = lambda cond: next(p for p in sorted(people, key=lambda p: p["emp_id"]) if cond(p))
+    star = pick(lambda p: p["function"] == "Sales" and p["country"] == "India" and p["grade"] == "G2" and (p["rating"] or 0) == 5)
+    _request(con, star, "Promotion", 12.0, "2027-01-01", "Has run the Pune territory alone for a year and beat target by 30%.", "sales.head")
+    low = pick(lambda p: p["function"] == "Technology" and (p["compa_ratio"] or 1) < 0.85 and (p["rating"] or 0) >= 3)
+    _request(con, low, "Market adjustment", 8.0, "2027-01-01", "Paid well below the range for the role. Two recruiters have approached them.", "tech.head")
+    from . import compliance as CM
+    rules = R.load_rules()["rules"]
+    start, end = CM.window("2027-01-01")
+    short = pick(lambda p: p["country"] == "Germany" and p["function"] in heads and CM.topup(CM.floors(p, rules, start, end), 2.0)[0] > 0)
+    _request(con, short, "Market adjustment", 2.0, "2027-01-01", "Small adjustment to keep pace with the local market.", heads[short["function"]])
+    plain = pick(lambda p: p["function"] == "Finance" and (p["rating"] or 0) == 3 and p["grade"] in ("G2", "G3") and p["emp_id"] not in (star["emp_id"],))
+    _request(con, plain, "Promotion", 10.0, "2026-12-01", "Asked for a promotion after taking on month-end close.", "finance.head",
+             "rejected", "admin", "Not this year. Revisit in the annual review once the role change is formalised.")
 
 
 if __name__ == "__main__":

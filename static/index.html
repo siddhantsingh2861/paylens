@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>PayLens: compensation compliance and pay analytics</title>
-  <meta name="description" content="PayLens checks every salary against the law, your pay structure and its peers, shows the working behind every flag, and runs the merit cycle.">
+  <title>PayLens: compensation and rewards cycles that stay compliant</title>
+  <meta name="description" content="PayLens runs salary reviews, bonuses, long-term incentives and off-cycle requests, and checks every proposal against the law, your pay structure and pay equity before it is approved.">
   <link rel="preload" href="/static/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/static/fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/static/style.css">
@@ -21,7 +21,7 @@
       <div class="lp-wrap lp-navrow">
         <a class="wordmark lp-home" href="#top" aria-label="PayLens, back to top">PayLens</a>
         <nav class="lp-links" aria-label="Page sections">
-          <a href="#checks">What it checks</a><a href="#working">Working</a><a href="#how">How it works</a><a href="#rule-pack">Rules</a><a href="#users">Who uses it</a>
+          <a href="#cycles">Cycles</a><a href="#checks">Guardrails</a><a href="#how">How it works</a><a href="#rule-pack">Rules</a><a href="#users">Who uses it</a>
         </nav>
         <div class="signin">
           <button type="button" class="signin-btn" id="signin-toggle" aria-expanded="false" aria-controls="signin-panel">
@@ -53,8 +53,8 @@
     <main id="top">
       <section class="lp-hero">
         <div class="lp-wrap">
-          <h1>Every salary, checked.</h1>
-          <p class="lp-lead">PayLens sits on top of your HRIS. It checks each person's pay against the law, your pay structure and their peers, shows the working behind every flag, and runs the merit cycle from the same data.</p>
+          <h1>Run every pay cycle. Stay compliant.</h1>
+          <p class="lp-lead">PayLens is a rewards tool that sits on top of your HRIS. Run salary reviews, bonuses, long-term incentives and off-cycle raises with your function heads. Every proposal is checked against the law, your pay structure and pay equity before anyone can approve it.</p>
           <div class="lp-actions">
             <button type="button" class="btn primary lp-cta" data-signin="">Sign in to the demo</button>
             <a class="btn lp-cta" href="#how">See how it works</a>
@@ -81,10 +81,22 @@
         </figure>
       </section>
 
+      <section class="lp-section lp-tint" id="cycles">
+        <div class="lp-wrap">
+          <h2>Every cycle the rewards team runs</h2>
+          <p class="lp-sub">Set a budget, hand it to function heads by country, collect proposals against a guideline, calibrate, approve and apply. Each cycle has dates for every stage, and the tracker shows who is late.</p>
+          <div class="lp-checks">
+            <article class="lp-check"><h3>Salary reviews</h3><p>Merit, promotion and market correction in one worksheet, with a guideline matrix by rating and position in range. Anyone the review would leave under a minimum wage gets a statutory top-up from a separate compliance budget.</p></article>
+            <article class="lp-check"><h3>Bonuses and long-term incentives</h3><p>Budgets as a share of target, a company factor and rating multipliers. New joiners are prorated. Grants carry a vesting schedule, and payouts land on each person's profile.</p></article>
+            <article class="lp-check"><h3>Off-cycle requests</h3><p>Function heads raise promotions, market adjustments and retention raises between cycles. The rewards team sees the new compa-ratio and any statutory shortfall before deciding.</p></article>
+          </div>
+        </div>
+      </section>
+
       <section class="lp-section" id="checks">
         <div class="lp-wrap">
-          <h2>Three questions for every salary</h2>
-          <p class="lp-sub">Asked of every person, every time the data changes, by country, business unit, function or grade.</p>
+          <h2>Guardrails on every proposal</h2>
+          <p class="lp-sub">Statutory breaches block approval. Everything else warns, so the rewards team decides with the facts in front of them.</p>
           <div class="lp-checks">
             <article class="lp-check">
               <h3>Is it legal?</h3>
@@ -146,12 +158,12 @@
 
       <section class="lp-section" id="how">
         <div class="lp-wrap">
-          <h2>From HRIS export to approved increases</h2>
+          <h2>From HRIS export to letters in hand</h2>
           <ol class="steps">
             <li><span class="step-n">1</span><h3>Upload your HRIS export</h3><p>Match your columns once. Pay ranges and pay history are optional.</p></li>
             <li><span class="step-n">2</span><h3>Fill the gaps</h3><p>A readiness check lists what is missing. Score roles on six factors so PayLens knows what each job is worth.</p></li>
-            <li><span class="step-n">3</span><h3>Review</h3><p>Compliance, cases, pay equity and pay structure, cut by any country, BU, function or grade.</p></li>
-            <li><span class="step-n">4</span><h3>Act</h3><p>Give function heads a merit budget, approve their proposals and write the increases into pay history.</p></li>
+            <li><span class="step-n">3</span><h3>Run the cycle</h3><p>Set budgets and dates, open it to function heads, fund statutory top-ups and calibrate proposals across functions.</p></li>
+            <li><span class="step-n">4</span><h3>Apply and tell people</h3><p>Approved changes go into pay history or award records, and each person gets a printable letter.</p></li>
           </ol>
         </div>
       </section>
@@ -191,11 +203,11 @@
           <h2>One tool, three kinds of user</h2>
           <p class="lp-sub">Each person sees only their own scope. The server enforces it, not the screen.</p>
           <div class="lp-who">
-            <article><h3>Rewards team</h3><p>Sees every country. Uploads data, scores roles, sets ranges and budgets, approves proposals and applies the cycle.</p>
+            <article><h3>Rewards team</h3><p>Sees every country. Runs reviews, bonuses and grants, funds statutory top-ups, decides off-cycle requests and applies each cycle.</p>
               <button type="button" class="btn" data-signin="admin">Try as the rewards team</button></article>
             <article><h3>HR analysts</h3><p>See their country or business unit. Groups under five people are hidden in analysis, so nobody can work out one person's pay.</p>
               <button type="button" class="btn" data-signin="india.hr">Try as an HR analyst</button></article>
-            <article><h3>Function heads</h3><p>See their own function. Get a budget per country, propose increases against a guideline and submit within budget.</p>
+            <article><h3>Function heads</h3><p>See their own function. Get a budget per country, propose increases, bonuses or grants against a guideline, and raise off-cycle requests.</p>
               <button type="button" class="btn" data-signin="sales.head">Try as a function head</button></article>
           </div>
         </div>

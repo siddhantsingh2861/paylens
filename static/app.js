@@ -13,19 +13,22 @@ const STATUS = [
   { key: "ok", label: "Compliant", icon: "✓", fill: "#1F8A5B" },
 ];
 const SEV = { high: { icon: "!", label: "High" }, medium: { icon: "!", label: "Medium" }, low: { icon: "i", label: "Low" } };
-const EVENT_COLOR = { "Annual revision": "#257DE0", Promotion: "#F47230", Correction: "#00B894", Hire: "#526072" };
+const EVENT_COLOR = { "Annual revision": "#257DE0", Promotion: "#F47230", Correction: "#00B894", "Statutory correction": "#00B894", Hire: "#526072" };
 const GENDER_COLOR = { Male: "#257DE0", Female: "#F47230" };
 const UNIT = { "per hour": "/hr", "per month": "/mo", "per year": "/yr" };
 
 const VIEWS = {
+  home: { title: "Home", sub: "", filters: false },
   compliance: { title: "Compliance", sub: "Statutory minimums and pay ranges, by jurisdiction.", filters: true },
   employees: { title: "Employees", sub: "Search anyone in your scope and open their full pay picture.", filters: true },
   cases: { title: "Cases", sub: "Everyone who needs a look, from compliance breaches to pay parity and progression.", filters: true },
   insights: { title: "Insights", sub: "How pay is spread, how it tracks performance and how it has grown.", filters: true },
   equity: { title: "Pay equity", sub: "Gender pay gaps, and how pay, increases and promotions compare across groups.", filters: true },
   explorer: { title: "Explorer", sub: "Cut pay by any two dimensions.", filters: true },
-  merit: { title: "Merit cycle", sub: "", filters: false },
-  worksheet: { title: "Merit worksheet", sub: "", filters: false, parent: "merit" },
+  merit: { title: "Pay cycles", sub: "", filters: false },
+  worksheet: { title: "Worksheet", sub: "", filters: false, parent: "merit" },
+  calibration: { title: "Calibration", sub: "Compare proposals across functions before approving them.", filters: false },
+  requests: { title: "Off-cycle requests", sub: "Promotions and pay changes between cycles, raised by function heads and approved by the rewards team.", filters: false },
   employee: { title: "Employee", sub: "", filters: false, parent: "employees" },
   roles: { title: "Roles", sub: "What each role is worth, scored on six factors. Points place a role in the grade structure.", filters: false },
   role: { title: "Role", sub: "", filters: false, parent: "roles" },
@@ -35,12 +38,17 @@ const VIEWS = {
   data: { title: "Data", sub: "", filters: false },
 };
 const NAV = {
-  admin: [["Overview", ["compliance"]], ["People", ["employees", "cases"]], ["Analysis", ["insights", "equity", "explorer"]], ["Pay structure", ["roles", "paymodel"]], ["Rewards", ["merit"]], ["Setup", ["readiness", "rules", "data"]]],
-  analyst: [["Overview", ["compliance"]], ["People", ["employees", "cases"]], ["Analysis", ["insights", "equity", "explorer"]], ["Pay structure", ["roles", "paymodel"]], ["Setup", ["rules", "data"]]],
-  function_head: [["Rewards", ["merit"]], ["People", ["employees", "cases"]], ["Analysis", ["insights", "explorer"]]],
+  admin: [["Overview", ["home"]], ["Cycles", ["merit", "calibration", "requests"]], ["Pay structure", ["roles", "paymodel"]], ["People", ["employees", "cases"]],
+    ["Analysis", ["insights", "equity", "explorer"]], ["Guardrails", ["compliance", "rules"]], ["Setup", ["readiness", "data"]]],
+  analyst: [["Overview", ["home"]], ["People", ["employees", "cases"]], ["Analysis", ["insights", "equity", "explorer"]], ["Pay structure", ["roles", "paymodel"]],
+    ["Guardrails", ["compliance", "rules"]], ["Setup", ["data"]]],
+  function_head: [["Cycles", ["merit", "requests"]], ["People", ["employees", "cases"]], ["Analysis", ["insights", "explorer"]]],
 };
 
 const ICON_PATHS = {
+  home: "M3 11l9-7 9 7 M5 9.5V20h5v-6h4v6h5V9.5",
+  calibration: "M4 21V14 M4 10V3 M12 21v-9 M12 8V3 M20 21v-5 M20 12V3 M1 14h6 M9 8h6 M17 16h6",
+  requests: "M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z M14 3v6h6 M12 18v-6 M9 15h6",
   compliance: "M12 3l8 3v6c0 4.5-3.4 8.2-8 9-4.6-.8-8-4.5-8-9V6l8-3z M8.5 12l2.5 2.5 4.5-5",
   employees: "M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M2 21c0-3.9 3.1-7 7-7s7 3.1 7 7 M17 3.5a4 4 0 0 1 0 7.5 M22 21c0-3.3-2-6-5-6.8",
   cases: "M5 21V4 M5 4h11l-2 4 2 4H5",
@@ -186,6 +194,7 @@ const CLEARERS = {
   emp: () => { CLEARERS.global(); Object.assign(state.emp, { q: "", flagged: false, page: 1 }); },
   cases: () => { CLEARERS.global(); Object.assign(state.cases, { category: "", type: "", severity: "", page: 1 }); },
   roles: () => { Object.assign(state.roles, { q: "", fn: "", show: "" }); },
+  req: () => { state.req.status = ""; },
   ws: () => {
     Object.assign(state.ws, { q: "", grade: "", bu: "", location: "", rating: "", show: "" });
     $$("[data-wsf]").forEach((s) => { if (s.dataset.wsf !== "group") s.value = ""; });
@@ -269,7 +278,7 @@ function reapplySorts() {
 function showLogin() { $("#app").hidden = true; $("#login").hidden = false; window.scrollTo(0, 0); }
 const role = () => meta.user.role;
 const CASES_SUB = VIEWS.cases.sub;
-const defaultView = () => (role() === "function_head" ? "merit" : "compliance");
+const defaultView = () => (role() === "function_head" ? "merit" : "home");
 const allowedView = (v) => { const views = (NAV[role()] || NAV.analyst).flatMap(([, vs]) => vs); return views.includes(v) || views.includes(VIEWS[v]?.parent); };
 
 function route() {
@@ -288,7 +297,8 @@ async function start() {
   const roleName = { admin: "Rewards team", analyst: "HR analyst", function_head: `${u.function} head` }[u.role] || u.role;
   $("#who").textContent = u.username;
   $("#scope").textContent = `${roleName}. Sees ${u.country || "all countries"}, ${u.bu ? u.bu + " BU" : "all BUs"}${u.function ? `, ${u.function} only` : ""}.`;
-  VIEWS.merit.title = u.role === "admin" ? "Merit cycle" : "My merit budget";
+  VIEWS.merit.title = u.role === "admin" ? "Pay cycles" : "My budgets";
+  VIEWS.requests.title = u.role === "admin" ? "Off-cycle requests" : "Requests";
   const head = u.role === "function_head";
   VIEWS.employees.title = head ? "My team" : "Employees";
   VIEWS.employees.sub = head ? `Everyone in ${u.function}. Open a person to see their pay, peers and history.` : "Search anyone in your scope and open their full pay picture.";
@@ -330,7 +340,7 @@ async function render() {
   $("#subtitle").textContent = VIEWS[view].sub;
   try { $("#controls").innerHTML = controls(view); }
   catch (err) { $("#controls").innerHTML = ""; $("#view").innerHTML = `<p class="error">This screen could not load: ${esc(err.message)}. If the server was just updated, restart it and refresh the page.</p>`; return; }
-  const views = { compliance, employees, cases, insights, equity, explorer, merit, worksheet, employee, rules: rulesView, data: dataView, roles: rolesView, role: roleView, paymodel: payModelView, readiness: readinessView };
+  const views = { home: homeView, compliance, employees, cases, insights, equity, explorer, merit, worksheet, employee, rules: rulesView, data: dataView, roles: rolesView, role: roleView, paymodel: payModelView, readiness: readinessView, calibration: calibrationView, requests: requestsView };
   try {
     const html = await views[view](...args);
     if (id !== renderId) return;
@@ -554,8 +564,15 @@ async function employee(id) {
       ${pr ? `<dl class="kv"><dt>Proposed merit</dt><dd>${pct(pr.merit_pct)}</dd><dt>Promotion</dt><dd>${pr.promotion ? `Yes, +${pct(pr.promotion_pct)}` : "No"}</dd><dt>Correction</dt><dd>${pct(pr.correction_pct)}</dd>
       <dt class="total">Total increase</dt><dd class="total">${pct(total)}, new fixed pay ${money(p.fixed * (1 + total / 100), cur)}</dd></dl>${pr.comment ? `<p class="note">${esc(pr.comment)}</p>` : ""}` : p.cycle.eligible ? empty("No increase proposed yet.") : ""}</section>`;
   }
+  const awards = p.awards?.length ? `<section class="block"><h2>Bonuses and long-term incentives</h2><p class="sub">Payouts and grants from applied cycles, in ${esc(cur)}.</p>
+      ${table(["Cycle", "Type", "Date", "Target", "% of target", "Amount", "Vesting"], p.awards.map((a) => [esc(a.cycle), esc(a.kind_label), dateText(a.effective_date), money(a.target, a.currency), pct(a.pct, 0), `<strong>${money(a.amount, a.currency)}</strong>`,
+        a.vesting.length ? a.vesting.map((v) => `${compact(v.amount, a.currency)} on ${dateText(v.date)}`).join("<br>") : `<span class="muted">Paid</span>`]), 3)}</section>` : "";
+  const reqLabel = { pending: "Waiting", approved: "Approved", rejected: "Rejected" };
+  const requests = p.requests?.length || p.can_request ? `<section class="block"><div class="toolbar"><h2>Off-cycle requests</h2>${p.can_request && !p.requests.some((r) => r.status === "pending") ? `<a class="btn primary" href="#/requests/new/${encodeURIComponent(p.emp_id)}">Raise a request</a>` : ""}</div>
+      ${p.requests.length ? table(["Raised", "Type", "Increase", "Effective", "Status", "Reason"], p.requests.map((r) => [esc((r.requested_at || "").slice(0, 10)), esc(r.type) + (r.new_grade ? ` to ${esc(r.new_grade)}` : ""), pct(r.pct, 1), dateText(r.effective_date),
+        `${esc(reqLabel[r.status])}${r.decision_note ? `<br><span class="muted">${esc(r.decision_note)}</span>` : ""}`, { cls: "wrap", html: esc(r.reason) }]), 2) : empty("No requests for this person.")}</section>` : "";
   return `<p><a href="#/employees">Back to employees</a></p><dl class="facts-row">${facts.map(([t, v]) => `<div><dt>${t}</dt><dd>${v}</dd></div>`).join("")}</dl>
-    ${flags}<div class="grid2">${pay}${range}</div><br>${standing}${history}${cycle}`;
+    ${flags}<div class="grid2">${pay}${range}</div><br>${standing}${history}${cycle}${awards}${requests}`;
 }
 
 function workingText(c) {
@@ -768,108 +785,181 @@ function matrixTable(m, budgetPct, editable) {
       : budgetPct != null ? pct(v * budgetPct) : `${v}x`)]), 1, "matrix");
 }
 
+const BUDGET_WORD = { salary_review: "% of eligible fixed payroll", bonus: "% of target bonus", lti: "% of target grant" };
+const BUDGET_MAX = { salary_review: 30, bonus: 200, lti: 200 };
+
 async function merit() {
   const { list, cycleId } = await pickCycle();
-  if (role() !== "admin") {
-    if (!cycleId) return `<section class="block">${empty("No merit budget has been allocated to you yet. The rewards team will let you know when a cycle opens.")}</section>`;
-    const d = await api(`/api/cycles/${cycleId}/pools`);
-    $("#subtitle").textContent = `${d.cycle.name}. Increases take effect ${dateText(d.cycle.effective_date)}. Status: ${d.cycle.status}.`;
-    const cards = d.pools.map((p) => `<a class="pool-card" href="#/worksheet/${cycleId}/${encodeURIComponent(p.country)}/${encodeURIComponent(p.function)}">
-        <div class="row"><h3>${esc(p.function)}, ${esc(p.country)}</h3><span class="spacer"></span>${statusBadge(p.status)}</div>
-        <p>${p.headcount} eligible people. Budget ${money(p.amount, p.currency)} (${+p.budget_pct.toFixed(2)}% of payroll)</p>
-        ${budgetBar(p.spent, p.amount)}<p>${money(p.spent, p.currency)} proposed, ${p.used_pct}% used. ${p.filled} of ${p.headcount} filled in.</p></a>`).join("");
-    return `<section class="block"><div class="toolbar"><h2>Your budgets</h2>${list.length > 1 ? cycleSelect(list) : ""}</div><p class="sub">One budget per country you cover. Open one to propose increases, then submit it for approval.</p>
-      ${countBar({ noun: "budget", total: d.pools.length, filterable: false, notes: [`${plural(d.pools.reduce((s, p) => s + p.headcount, 0), "eligible person", "eligible people")}, ${fmt(d.pools.reduce((s, p) => s + p.filled, 0))} filled in so far.`] })}
-      <div class="pool-cards">${cards}</div></section>
-      <section class="block"><h2>Guideline matrix</h2><p class="sub">Suggested merit increase as a multiple of the country budget, by rating and position in range. Your worksheet shows each person's guideline in percent.</p>${matrixTable(d.cycle.matrix, null, false)}</section>`;
-  }
+  if (role() !== "admin") return meritHead(list, cycleId);
   const summary = await api(`/api/cycles/summary?${query()}`);
   const cur = esc(state.currency);
-  const overview = summary.cycles.length ? table(["Cycle", "Status", "Effective", `Budget, ${cur}`, `Spent, ${cur}`, "Used", "Avg increase", "Raised", "Promoted", ""],
+  const overview = summary.cycles.length ? table(["Cycle", "Type", "Stage", "Effective", `Budget, ${cur}`, `Spent, ${cur}`, "Used", "People", ""],
     summary.cycles.map((c) => [
       `<button type="button" class="btn ghost small" data-cycle="${c.id}" aria-pressed="${c.id === state.cycleId}">${c.id === state.cycleId ? "✓ " : ""}${esc(c.name)}</button>`,
-      statusBadge(c.status), dateText(c.effective_date), compact(c.budget, state.currency), compact(c.spent, state.currency),
+      kindBadge(c.kind), esc(c.stage), dateText(c.effective_date), compact(c.budget, state.currency), compact(c.spent, state.currency),
       { cls: "range-cell", html: `<div class="minicell">${budgetBar(c.spent, c.budget)}<span>${c.used_pct}%</span></div>` },
-      pct(c.avg_increase, 2), fmt(c.people_raised), fmt(c.promotions),
-      `<button type="button" class="btn small danger" data-delcycle="${c.id}" data-name="${esc(c.name)}" data-status="${c.status}">Delete</button>`]), 3)
+      fmt(c.people_raised),
+      `<button type="button" class="btn small danger" data-delcycle="${c.id}" data-name="${esc(c.name)}" data-status="${c.status}">Delete</button>`]), 4)
     : empty("No cycles yet. Start one to set a budget and send it to function heads.");
-  const byStatus = Object.entries(summary.cycles.reduce((m, c) => ({ ...m, [c.status]: (m[c.status] || 0) + 1 }), {}));
-  const cyclesBar = summary.cycles.length ? countBar({ noun: "cycle", total: summary.cycles.length, filterable: false, notes: [`${andList(byStatus.map(([s, n]) => `${fmt(n)} ${s}`))}.`] }) : "";
-  const all = `<section class="block"><div class="toolbar"><div><h2>All cycles</h2><p class="sub">Every cycle so far. For applied cycles, spent is what was actually paid. For the others it is what is proposed. Pick a cycle to manage it.</p></div>
+  const byKind = Object.entries(summary.cycles.reduce((m, c) => ({ ...m, [KIND_LABEL[c.kind].toLowerCase()]: (m[KIND_LABEL[c.kind].toLowerCase()] || 0) + 1 }), {}));
+  const cyclesBar = summary.cycles.length ? countBar({ noun: "cycle", total: summary.cycles.length, filterable: false,
+    notes: [`${andList(byKind.map(([k, n]) => `${fmt(n)} ${k}`))}. ${fmt(summary.cycles.filter((c) => c.status !== "applied").length)} still in progress.`] }) : "";
+  const all = `<section class="block"><div class="toolbar"><div><h2>All cycles</h2><p class="sub">Salary reviews, bonuses and long-term incentives. For applied cycles, spent is what was actually paid. Pick a cycle to manage it.</p></div>
       ${state.newCycle ? "" : `<button type="button" class="btn primary" id="nc-toggle">Start a new cycle</button>`}</div>${cyclesBar}${overview}</section>${state.newCycle ? newCycleForm() : ""}`;
   if (!cycleId || state.newCycle) return all;
   const d = await api(`/api/cycles/${cycleId}?${query()}`);
-  const c = d.cycle;
-  $("#subtitle").textContent = "Set budgets, send them to function heads, approve their proposals and apply the increases.";
+  const c = d.cycle, kind = c.kind, award = kind !== "salary_review";
+  $("#subtitle").textContent = "Run salary reviews, bonuses and long-term incentives: set budgets, collect proposals, approve them and apply, while staying compliant.";
   const actions = { draft: `<button type="button" class="btn primary" data-cstatus="open">Open for function heads</button>`,
     open: `<button type="button" class="btn" data-cstatus="closed">Close cycle</button>`,
-    closed: `<button type="button" class="btn" data-cstatus="open">Reopen</button><button type="button" class="btn danger" id="apply-cycle">Apply approved increases</button>`, applied: "" }[c.status];
-  const t = d.totals;
-  const figures = [[`Total budget, ${cur}`, compact(t.amount, state.currency)], [`Proposed, ${cur}`, `${compact(t.spent, state.currency)} <small>${t.amount ? Math.round((100 * t.spent) / t.amount) : 0}%</small>`],
-    ["Budgets submitted", `${t.by_status.submitted} <small>of ${t.pools}</small>`], ["Approved", `${t.by_status.approved} <small>of ${t.pools}</small>`], ["Promotions proposed", fmt(d.promotions)]];
+    closed: `<button type="button" class="btn" data-cstatus="open">Reopen</button><button type="button" class="btn danger" id="apply-cycle">Apply approved ${kind === "salary_review" ? "increases" : kind === "bonus" ? "payouts" : "grants"}</button>`, applied: "" }[c.status];
+  const t = d.totals, locked = c.status === "applied";
+  const figures = locked && d.applied
+    ? [[`Paid, ${cur}`, compact(d.applied.spent, state.currency)], ["People", fmt(d.applied.people)], ...(kind === "salary_review" ? [["Promotions", fmt(d.applied.promotions)], [`Statutory top-ups, ${cur}`, compact(d.applied.statutory, state.currency)]] : [])]
+    : [[`Total budget, ${cur}`, compact(t.amount, state.currency)], [`Proposed, ${cur}`, `${compact(t.spent, state.currency)} <small>${t.amount ? Math.round((100 * t.spent) / t.amount) : 0}%</small>`],
+      ["Budgets submitted", `${t.by_status.submitted} <small>of ${t.pools}</small>`], ["Approved", `${t.by_status.approved} <small>of ${t.pools}</small>`],
+      t.overdue ? ["Past deadline", `<span class="error">${t.overdue}</span>`] : ["Promotions proposed", award ? "–" : fmt(d.promotions)]];
   const funcs = [...new Set(d.pools.map((p) => p.function))];
   if (!funcs.includes(state.poolFunction)) state.poolFunction = (d.pools.find((p) => p.status === "submitted") || d.pools[0] || {}).function || "";
   const pools = d.pools.filter((p) => p.function === state.poolFunction);
   const fnRows = funcs.map((f) => {
     const ps = d.pools.filter((p) => p.function === f), amt = ps.reduce((s, p) => s + p.amount_reporting, 0), sp = ps.reduce((s, p) => s + p.spent_reporting, 0);
     const counts = ["submitted", "approved", "draft", "returned", "not_started"].map((s) => [s, ps.filter((p) => p.status === s).length]).filter(([, n]) => n);
+    const late = ps.filter((p) => p.overdue).length;
     return [`<button type="button" class="btn ghost small" data-fn="${esc(f)}" aria-pressed="${f === state.poolFunction}">${f === state.poolFunction ? "✓ " : ""}${esc(f)}</button>`,
       esc([...new Set(ps.map((p) => p.owner || "Unassigned"))].join(", ")), ps.length, fmt(amt), fmt(sp),
       { cls: "range-cell", html: `<div class="minicell">${budgetBar(sp, amt)}<span>${amt ? ((100 * sp) / amt).toFixed(1) : 0}%</span></div>` },
-      `<span class="row">${counts.map(([s, n]) => `${statusBadge(s)}<span class="muted">${n}</span>`).join(" ")}</span>`];
+      `<span class="row">${counts.map(([s, n]) => `${statusBadge(s)}<span class="muted">${n}</span>`).join(" ")}${late ? ` <span class="error">${late} late</span>` : ""}</span>`];
   });
-  const locked = c.status === "applied";
+  const letterLink = (p) => (locked || p.status === "approved") ? `<a href="/api/letters/${c.id}?country=${encodeURIComponent(p.country)}&function=${encodeURIComponent(p.function)}" target="_blank" rel="noopener">Letters</a>` : "";
   const poolRows = pools.map((p) => [
     `<a href="#/worksheet/${c.id}/${encodeURIComponent(p.country)}/${encodeURIComponent(p.function)}">${esc(p.country)}</a>`,
     locked ? esc(p.owner || "–") : `<select data-owner="${esc(p.country)}|${esc(p.function)}" aria-label="Owner"><option value="">Unassigned</option>${d.heads.map((h) => `<option ${h === p.owner ? "selected" : ""}>${esc(h)}</option>`).join("")}</select>`,
-    fmt(p.headcount), locked ? `${+p.budget_pct.toFixed(2)}%` : `<input type="number" step="0.01" min="0" max="30" data-bpct="${esc(p.country)}|${esc(p.function)}" value="${+p.budget_pct.toFixed(2)}" aria-label="Budget percent">`,
+    `${fmt(p.filled)} <span class="muted">of ${fmt(p.headcount)}</span>`,
+    locked ? `${+p.budget_pct.toFixed(2)}%` : `<input type="number" step="0.01" min="0" max="${BUDGET_MAX[kind]}" data-bpct="${esc(p.country)}|${esc(p.function)}" value="${+p.budget_pct.toFixed(2)}" aria-label="Budget percent">`,
     money(p.amount, p.currency), money(p.spent, p.currency), { cls: "range-cell", html: `<div class="minicell">${budgetBar(p.spent, p.amount)}<span class="${p.used_pct > 100 ? "error" : ""}">${p.used_pct}%</span></div>` },
-    statusBadge(p.status),
-    p.status === "submitted" && c.status === "open" ? `<span class="row"><button type="button" class="btn small primary" data-pact="approve" data-pool="${esc(p.country)}|${esc(p.function)}">Approve</button><button type="button" class="btn small" data-pact="return" data-pool="${esc(p.country)}|${esc(p.function)}">Return</button></span>`
-      : p.status === "approved" && c.status === "open" ? `<button type="button" class="btn small" data-pact="return" data-pool="${esc(p.country)}|${esc(p.function)}">Return</button>` : ""]);
+    ...(kind === "salary_review" && !locked ? [p.statutory?.people ? `<span class="row"><span class="sw ${d.statutory?.state === "approved" ? "ok" : "breach"}" aria-hidden="true">${d.statutory?.state === "approved" ? "✓" : "!"}</span>${p.statutory.people}</span>` : "–"] : []),
+    `${statusBadge(p.status)}${p.overdue ? ` <span class="error">late</span>` : ""}`,
+    `<span class="row">${p.status === "submitted" && c.status === "open" ? `<button type="button" class="btn small primary" data-pact="approve" data-pool="${esc(p.country)}|${esc(p.function)}">Approve</button><button type="button" class="btn small" data-pact="return" data-pool="${esc(p.country)}|${esc(p.function)}">Return</button>`
+      : p.status === "approved" && c.status === "open" ? `<button type="button" class="btn small" data-pact="return" data-pool="${esc(p.country)}|${esc(p.function)}">Return</button>` : ""}${letterLink(p)}</span>`]);
+  const poolHead = ["Country", "Owner", "Filled in", `Budget ${award ? "%" : "%"}`, "Budget", "Proposed", "Used", ...(kind === "salary_review" && !locked ? ["Top-ups"] : []), "Status", ""];
   const checks = d.checks.length ? `<ul class="checks">${d.checks.map((k) => `<li><span class="sw ${k.severity}" aria-hidden="true">!</span><div><strong>${esc(k.check)}</strong><br><span class="muted">${esc(k.detail)}</span>
       ${k.ids ? `<br>${k.ids.slice(0, 6).map((id) => `<a href="#/employee/${encodeURIComponent(id)}">${esc(id)}</a>`).join(", ")}` : ""}</div></li>`).join("")}</ul>` : empty("Nothing to flag in the proposals so far.");
   const incMax = Math.max(...d.by_rating.map((r) => r.avg), 1);
-  const byRating = d.by_rating.length ? table(["Rating", "People", "Average proposed increase"], d.by_rating.map((r) => [r.rating, fmt(r.n), `<span class="minicell">${miniBar(r.avg, incMax * 1.1)}${pct(r.avg, 2)}</span>`]), 1) : empty("No proposals yet.");
-  const countries = Object.keys(c.country_budgets).sort();
-  const budgets = table(["Country", "Budget, % of eligible fixed payroll"], countries.map((k) => [esc(k), locked ? `${c.country_budgets[k]}%` : `<input type="number" step="0.01" min="0" max="30" data-cb="${esc(k)}" value="${c.country_budgets[k]}" aria-label="${esc(k)} budget percent">`]), 1);
+  const unitWord = award ? "Average payout, % of target" : "Average proposed increase";
+  const byRating = d.by_rating.length ? table(["Rating", "People", unitWord], d.by_rating.map((r) => [r.rating, fmt(r.n), `<span class="minicell">${miniBar(r.avg, incMax * 1.1)}${pct(r.avg, award ? 0 : 2)}</span>`]), 1) : empty("No proposals yet.");
+  const dates = `<div class="form-row stage-dates"><label>Proposals due<input type="date" id="st-propose" value="${esc(c.stages.propose_by || "")}" ${locked ? "disabled" : ""}></label>
+      <label>Approvals due<input type="date" id="st-approve" value="${esc(c.stages.approve_by || "")}" ${locked ? "disabled" : ""}></label>${locked ? "" : `<button type="button" class="btn" id="save-stages">Save dates</button>`}</div>`;
   return `${all}
-    <section class="block"><div class="toolbar"><div class="row"><h2>${esc(c.name)}</h2>${statusBadge(c.status)}</div><div class="row">${actions}</div></div>
-      <p class="sub">Increases take effect ${dateText(c.effective_date)}. Eligible if joined on or before ${dateText(c.eligibility_cutoff)}.</p>
-      <dl class="figures">${figures.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl>
-      <h2>Budgets by function</h2><p class="sub">Totals in ${cur}. Pick a function to see and change its budget in each country.</p>
+    <section class="block"><div class="toolbar"><div class="row"><h2>${esc(c.name)}</h2>${kindBadge(kind)}${statusBadge(c.status)}</div><div class="row">${actions}</div></div>
+      <p class="sub">${kind === "salary_review" ? `Increases take effect ${dateText(c.effective_date)}` : kind === "bonus" ? `Paid on ${dateText(c.effective_date)}` : `Granted on ${dateText(c.effective_date)}`}. Eligible if joined on or before ${dateText(c.eligibility_cutoff)}${kind === "lti" ? ` and in ${esc(Object.keys(c.settings.grades).join(", "))}` : kind === "bonus" ? " and on a bonus plan" : ""}.</p>
+      ${stageTrack(c)}${dates}
+      <dl class="figures">${figures.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl></section>
+    ${kind === "salary_review" && !locked ? complianceSection(d) : ""}
+    <section class="block"><h2>Budgets by function</h2><p class="sub">Totals in ${cur}. Pick a function to see its budget in each country, who owns it and whether it is on time.</p>
       ${countBar({ noun: "function", total: fnRows.length, filterable: false, notes: [`Together they hold ${plural(d.pools.length, "country budget")} for ${plural(d.pools.reduce((s, p) => s + p.headcount, 0), "eligible person", "eligible people")}.`] })}
       ${table(["Function", "Owner", "Countries", `Budget, ${cur}`, `Proposed, ${cur}`, "Used", "Status"], fnRows, 3)}</section>
-    <section class="block"><div class="toolbar"><div><h2>${esc(state.poolFunction)} budgets by country</h2><p class="sub">Each budget is a share of eligible fixed payroll in local currency. Change the percent or the owner, then save. Open a country to see the worksheet.</p></div>
+    <section class="block"><div class="toolbar"><div><h2>${esc(state.poolFunction)} budgets by country</h2><p class="sub">Each budget is ${BUDGET_WORD[kind]}, in local currency. Change the percent or the owner, then save. Open a country to see the worksheet.${kind === "salary_review" ? " Top-ups are people who need a statutory top-up, paid from the compliance budget." : ""}</p></div>
       ${locked ? "" : `<button type="button" class="btn primary" id="save-pools">Save budget changes</button>`}</div>
       ${countBar({ noun: "country budget", total: pools.length, filters: [`Function: ${state.poolFunction}`], all: d.pools.length,
         notes: [`${plural(pools.reduce((s, p) => s + p.headcount, 0), "eligible person", "eligible people")}. Pick another function above to switch.`] })}
-      ${table(["Country", "Owner", "Eligible", "Budget %", "Budget", "Proposed", "Used", "Status", ""], poolRows, 2, "pools")}</section>
-    <div class="grid2"><section class="block"><h2>Checks before approval</h2><p class="sub">Things the rewards team usually questions.</p>${checks}</section>
-      <section class="block"><h2>Proposed increase by rating</h2><p class="sub">Merit, promotion and correction together. Higher ratings should get clearly more.</p>${byRating}</section></div><br>
-    <div class="grid2"><section class="block"><h2>Overall and country budgets</h2>
-      ${locked ? "" : `<div class="form-row"><label>Overall budget, ${cur}<input type="text" id="total-budget" inputmode="decimal" value="${esc(compact(t.amount, state.currency))}"></label><span class="muted" id="total-hint">= ${cur} ${fmt(t.amount)}</span><button type="button" class="btn" id="rescale">Rescale every budget</button></div>
+      ${table(poolHead, poolRows, 2, "pools")}</section>
+    <div class="grid2"><section class="block"><h2>Checks before approval</h2><p class="sub">Things the rewards team usually questions. <a href="#/calibration">Open calibration</a> to compare functions side by side.</p>${checks}</section>
+      <section class="block"><h2>${award ? "Payout" : "Proposed increase"} by rating</h2><p class="sub">${award ? "Higher ratings should get clearly more of their target." : "Merit, promotion and correction together. Higher ratings should get clearly more."}</p>${byRating}</section></div><br>
+    ${cycleSettings(d, locked)}`;
+}
+
+function complianceSection(d) {
+  const s = d.statutory, cur = esc(state.currency);
+  if (!s) return "";
+  const stateText = { none: ["ok", "✓", "Nobody needs a top-up"], approved: ["ok", "✓", "Approved"], pending: ["breach", "!", "Waiting for approval"], changed: ["warning", "!", "Changed since approval"] }[s.state];
+  const approvedBy = s.approved ? `Approved by ${esc(s.approved.by)} on ${esc(s.approved.at.slice(0, 10))} for ${plural(s.approved.people, "person", "people")}.` : "";
+  const byCountry = s.by_country.length ? table(["Country", "People", "Top-up, local", `Top-up, ${cur}`], s.by_country.map((r) => [esc(r.country), fmt(r.people), money(r.topup, r.currency), compact(r.topup_reporting, state.currency)]), 1) : "";
+  const people = s.items.length ? `<details class="method"><summary>See all ${plural(s.items.length, "person", "people")}</summary>${table(["Employee", "Country", "Function", "Proposed", "New fixed", "Top-up", "Minimum that binds", "From"],
+    s.items.map((i) => [empLink(i.emp_id, i.name), esc(i.country), esc(i.function), i.eligible ? pct(i.pct) : `<span class="muted">Not eligible</span>`, money(i.new_fixed, i.currency), money(i.topup, i.currency),
+      esc(i.rule), `${dateText(i.from)}${i.starts_later ? ' <span class="muted">announced</span>' : ""}`]), 3)}</details>` : "";
+  const warnings = s.warnings.length ? `<ul class="checks">${s.warnings.map((w) => `<li><span class="sw warning" aria-hidden="true">!</span><div><strong>${esc(w.check)}, ${esc(w.country)}</strong><br><span class="muted">${esc(w.detail)}</span><br>${w.ids.map((id) => `<a href="#/employee/${encodeURIComponent(id)}">${esc(id)}</a>`).join(", ")}</div></li>`).join("")}</ul>` : empty("No warnings.");
+  const eq = s.equity.length ? table(["Country", "Women", "Men", "Gap before", "Gap after", "Change", "EU grades at 5% or more"], s.equity.map((r) => [esc(r.country), fmt(r.women), fmt(r.men), pct(r.before), pct(r.after),
+    `<span class="${r.change > 0.2 ? "error" : r.change < -0.2 ? "good" : ""}">${r.change > 0 ? "+" : ""}${r.change.toFixed(1)} pts</span>`,
+    r.eu ? (r.flagged.length ? r.flagged.map((g) => `${esc(g.grade)} ${pct(g.after)}`).join(", ") : "None") : `<span class="muted">Not EU</span>`]), 1) : empty("Too few women or men to compare.");
+  return `<section class="block guard"><div class="toolbar"><div class="row"><h2>Compliance budget</h2><span class="row"><span class="sw ${stateText[0]}" aria-hidden="true">${stateText[1]}</span>${stateText[2]}</span></div>
+      ${s.people && s.state !== "approved" ? `<button type="button" class="btn primary" id="approve-compliance">Approve compliance budget</button>` : ""}</div>
+    <p class="sub">New pay is checked against every minimum wage in force between ${dateText(s.window[0])} and ${dateText(s.window[1])}, including rates already announced. Anyone who would fall short gets a statutory top-up. Top-ups come from this budget, not from function heads' merit budgets.</p>
+    <dl class="figures"><div><dt>People needing a top-up</dt><dd>${fmt(s.people)}</dd></div><div><dt>Compliance budget, ${cur}</dt><dd>${compact(s.total_reporting, state.currency)}</dd></div></dl>
+    ${s.people && s.state !== "approved" ? `<p class="note warn">Approving a budget that includes any of these people, and applying the cycle, is blocked until the compliance budget is approved.${s.state === "changed" ? " Proposals changed after the last approval, so approve it again." : ""}</p>` : approvedBy ? `<p class="note">${approvedBy}</p>` : ""}
+    ${byCountry}${people}
+    <h3 class="gap-top">Warnings</h3><p class="sub">Rules marked as warnings. They are shown, not enforced.</p>${warnings}
+    <h3 class="gap-top">Gender pay gap, before and after this cycle</h3><p class="sub">Mean fixed pay gap, women against men. A rising gap means the cycle widens it.</p>${eq}</section>`;
+}
+
+function cycleSettings(d, locked) {
+  const c = d.cycle, cur = esc(state.currency);
+  if (c.kind === "salary_review") {
+    const countries = Object.keys(c.country_budgets).sort();
+    const budgets = table(["Country", "Budget, % of eligible fixed payroll"], countries.map((k) => [esc(k), locked ? `${c.country_budgets[k]}%` : `<input type="number" step="0.01" min="0" max="30" data-cb="${esc(k)}" value="${c.country_budgets[k]}" aria-label="${esc(k)} budget percent">`]), 1);
+    return `<div class="grid2"><section class="block"><h2>Overall and country budgets</h2>
+      ${locked ? "" : `<div class="form-row"><label>Overall budget, ${cur}<input type="text" id="total-budget" inputmode="decimal" value="${esc(compact(d.totals.amount, state.currency))}"></label><span class="muted" id="total-hint">= ${cur} ${fmt(d.totals.amount)}</span><button type="button" class="btn" id="rescale">Rescale every budget</button></div>
       <p class="note">Rescaling multiplies every function and country budget by the same factor, so their differences stay.</p><br>`}
       <p class="sub">Saving a country budget resets every function budget in that country.</p>${budgets}${locked ? "" : `<p><button type="button" class="btn" id="save-budgets">Save country budgets</button></p>`}</section>
       <section class="block"><h2>Guideline matrix</h2><p class="sub">Multiples of each country's budget percent, by rating and compa-ratio band.</p>${matrixTable(c.matrix, null, !locked)}
       ${locked ? "" : `<p><button type="button" class="btn" id="save-matrix">Save matrix</button></p>`}</section></div>`;
+  }
+  const s = c.settings;
+  const factors = table(["Rating", "Multiplier"], ["5", "4", "3", "2", "1"].map((r) => [`<strong>${r}</strong>`, locked ? `${s.rating_factors[r]}x` : `<input type="number" step="0.05" min="0" max="3" data-rf="${r}" value="${s.rating_factors[r]}" aria-label="Rating ${r} multiplier">`]), 1, "matrix");
+  const specific = c.kind === "bonus"
+    ? `<div class="form-row"><label>Company factor<input type="number" step="0.05" min="0" max="2" id="set-factor" value="${s.company_factor}" ${locked ? "disabled" : ""}></label>
+       <label>Performance year from<input type="date" id="set-start" value="${esc(s.period_start || "")}" ${locked ? "disabled" : ""}></label><label>to<input type="date" id="set-end" value="${esc(s.period_end || "")}" ${locked ? "disabled" : ""}></label></div>
+       <p class="note">Each budget starts at company factor × target bonus. Higher ratings get a bigger share of it through the multipliers, and the guideline is scaled so paying everyone at guideline uses exactly the budget. People who joined during the year get a share of their target for the months they worked. Changing the company factor resets every budget.</p>`
+    : `${table(["Grade", "Target grant, % of fixed pay"], Object.entries(s.grades).map(([g, v]) => [esc(g), locked ? `${v}%` : `<input type="number" step="1" min="1" max="200" data-lg="${esc(g)}" value="${v}" aria-label="${esc(g)} target">`]), 1)}
+       <div class="form-row"><label>Vesting, years<input type="number" min="1" max="6" step="1" id="set-vest" value="${s.vesting_years}" ${locked ? "disabled" : ""}></label></div>
+       <p class="note">Target grant = fixed pay × grade target. Higher ratings get a bigger share of the budget through the multipliers, scaled so granting everyone at guideline uses exactly the budget. Grants vest in equal parts each year after the grant date.</p>`;
+  return `<section class="block"><h2>${c.kind === "bonus" ? "Bonus plan" : "Grant plan"}</h2><div class="grid2"><div>${specific}</div><div><h3>Rating multipliers</h3>${factors}</div></div>
+    ${locked ? "" : `<p><button type="button" class="btn" id="save-settings">Save plan</button></p>`}</section>`;
+}
+
+async function meritHead(list, cycleId) {
+  if (!cycleId) return `<section class="block">${empty("No budget has been allocated to you yet. The rewards team will let you know when a cycle opens.")}</section>`;
+  const d = await api(`/api/cycles/${cycleId}/pools`);
+  const c = d.cycle, award = c.kind !== "salary_review";
+  $("#subtitle").textContent = `${c.name}. ${c.kind === "salary_review" ? "Increases take effect" : c.kind === "bonus" ? "Paid on" : "Granted on"} ${dateText(c.effective_date)}.${c.stages.propose_by ? ` Proposals due ${dateText(c.stages.propose_by)}.` : ""}`;
+  const cards = d.pools.map((p) => `<a class="pool-card" href="#/worksheet/${cycleId}/${encodeURIComponent(p.country)}/${encodeURIComponent(p.function)}">
+      <div class="row"><h3>${esc(p.function)}, ${esc(p.country)}</h3><span class="spacer"></span>${statusBadge(p.status)}</div>
+      <p>${p.headcount} eligible people. Budget ${money(p.amount, p.currency)} (${+p.budget_pct.toFixed(2)}${BUDGET_WORD[c.kind]})</p>
+      ${budgetBar(p.spent, p.amount)}<p>${money(p.spent, p.currency)} proposed, ${p.used_pct}% used. ${p.filled} of ${p.headcount} filled in.${p.overdue ? ' <span class="error">Past the deadline.</span>' : ""}</p></a>`).join("");
+  const guide = award
+    ? `<section class="block"><h2>How the guideline works</h2><p class="sub">${c.kind === "bonus" ? "Each person's guideline is a share of their target bonus" : "Each person's guideline is a share of a grant worth their grade's target of fixed pay"}, set by their rating. Paying everyone at guideline uses exactly your budget.</p>
+      ${table(["Rating", "Multiplier"], ["5", "4", "3", "2", "1"].map((r) => [`<strong>${r}</strong>`, `${c.settings.rating_factors[r]}x`]), 1, "matrix")}</section>`
+    : `<section class="block"><h2>Guideline matrix</h2><p class="sub">Suggested merit increase as a multiple of the country budget, by rating and position in range. Your worksheet shows each person's guideline in percent. Statutory top-ups are added by the rewards team and do not use your budget.</p>${matrixTable(c.matrix, null, false)}</section>`;
+  return `<section class="block"><div class="toolbar"><div class="row"><h2>Your budgets</h2>${kindBadge(c.kind)}</div>${list.length > 1 ? cycleSelect(list) : ""}</div>
+      ${stageTrack(c)}<p class="sub">One budget per country you cover. Open one to propose ${award ? (c.kind === "bonus" ? "payouts" : "grants") : "increases"}, then submit it for approval.</p>
+      ${countBar({ noun: "budget", total: d.pools.length, filterable: false, notes: [`${plural(d.pools.reduce((s, p) => s + p.headcount, 0), "eligible person", "eligible people")}, ${fmt(d.pools.reduce((s, p) => s + p.filled, 0))} filled in so far.`] })}
+      <div class="pool-cards">${cards}</div></section>${guide}`;
 }
 
 function newCycleForm() {
-  const nc = state.nc;
+  const nc = state.nc, kind = nc.kind || "salary_review";
   const modes = [["total", "Total amount"], ["flat", "Same % everywhere"], ["country", "% by country"]];
-  return `<section class="block" id="nc"><h2>New cycle</h2><p class="sub">The budget is a share of eligible fixed payroll. Every function in a country gets that country's percent, and you can fine-tune each function later.</p>
-    <div class="form-row"><label>Name<input id="nc-name" value="${esc(nc.name)}" placeholder="Annual review 2028"></label><label>Increases take effect<input type="date" id="nc-eff" value="${esc(nc.eff)}"></label>
-      <label>Eligible if joined on or before<input type="date" id="nc-cut" value="${esc(nc.cutoff)}"></label></div><br>
-    <h3>How to set the budget</h3><br><div class="seg" role="group" aria-label="Budget method">${modes.map(([k, l]) => `<button type="button" data-ncmode="${k}" class="${nc.mode === k ? "on" : ""}" aria-pressed="${nc.mode === k}">${l}</button>`).join("")}</div><br><br>
+  const kinds = [["salary_review", "Salary review"], ["bonus", "Bonus"], ["lti", "Long-term incentive"]];
+  const effLabel = { salary_review: "Increases take effect", bonus: "Payout date", lti: "Grant date" }[kind];
+  return `<section class="block" id="nc"><h2>New cycle</h2>
+    <div class="seg" role="group" aria-label="Cycle type">${kinds.map(([k, l]) => `<button type="button" data-nckind="${k}" class="${kind === k ? "on" : ""}" aria-pressed="${kind === k}">${l}</button>`).join("")}</div><br><br>
+    <p class="sub">${kind === "salary_review" ? "The budget is a share of eligible fixed payroll. Every function in a country gets that country's percent, and you can fine-tune each function later."
+      : kind === "bonus" ? "The budget is a share of everyone's target bonus, from the variable pay in the employee file. 100% funds everyone at target."
+      : "Grants go to the grades in the grant plan. The budget is a share of each person's target grant, 100% by default."}</p>
+    <div class="form-row"><label>Name<input id="nc-name" value="${esc(nc.name)}" placeholder="${{ salary_review: "Annual review 2028", bonus: "Annual bonus 2027-28", lti: "Long-term incentive grant 2027" }[kind]}"></label><label>${effLabel}<input type="date" id="nc-eff" value="${esc(nc.eff)}"></label>
+      <label>Eligible if joined on or before<input type="date" id="nc-cut" value="${esc(nc.cutoff)}"></label></div>
+    <div class="form-row"><label>Proposals due<input type="date" id="nc-propose" value="${esc(nc.propose_by || "")}"></label><label>Approvals due<input type="date" id="nc-approve" value="${esc(nc.approve_by || "")}"></label>
+      ${kind === "bonus" ? `<label>Company factor<input type="number" id="nc-factor" min="0" max="2" step="0.05" value="${nc.factor ?? 1}"></label><label>Performance year from<input type="date" id="nc-pstart" value="${esc(nc.pstart || "")}"></label><label>to<input type="date" id="nc-pend" value="${esc(nc.pend || "")}"></label>` : ""}</div><br>
+    ${kind === "salary_review" ? `<h3>How to set the budget</h3><br><div class="seg" role="group" aria-label="Budget method">${modes.map(([k, l]) => `<button type="button" data-ncmode="${k}" class="${nc.mode === k ? "on" : ""}" aria-pressed="${nc.mode === k}">${l}</button>`).join("")}</div><br><br>
     <div class="form-row">${nc.mode === "total" ? `<label>Total budget, ${esc(state.currency)}<input type="text" id="nc-total" inputmode="decimal" value="${nc.total ? esc(compact(nc.total, state.currency)) : ""}"></label><span class="muted" id="nc-total-hint">${nc.total ? `= ${esc(state.currency)} ${fmt(nc.total)}` : ""}</span><p class="note">Country percents are scaled from the defaults so they add up to this total.</p>`
-      : nc.mode === "flat" ? `<label>Budget for every country, % of payroll<input type="number" id="nc-flat" min="0" max="30" step="0.1" value="${nc.flat}"></label>` : `<p class="note">Set the percent for each country in the table.</p>`}</div>
-    <div id="nc-preview">${empty("Loading eligible payroll")}</div>
+      : nc.mode === "flat" ? `<label>Budget for every country, % of payroll<input type="number" id="nc-flat" min="0" max="30" step="0.1" value="${nc.flat}"></label>` : `<p class="note">Set the percent for each country in the table.</p>`}</div>` : ""}
+    <div id="nc-preview">${empty("Loading eligible people")}</div>
     <p class="error" id="nc-error"></p><div class="row"><button type="button" class="btn primary" id="nc-go">Create cycle as draft</button><button type="button" class="btn" id="nc-cancel">Cancel</button></div></section>`;
 }
 
 function ncPercents() {
   const nc = state.nc, rows = nc.preview?.countries || [];
+  if ((nc.kind || "salary_review") !== "salary_review") return Object.fromEntries(rows.map((r) => [r.country, r.default_pct]));
   const base = rows.reduce((s, r) => s + (r.default_pct * r.payroll_reporting) / 100, 0);
   const factor = nc.mode === "total" && base ? (Number(nc.total) || 0) / base : 1;
   return Object.fromEntries(rows.map((r) => [r.country, nc.mode === "flat" ? Number(nc.flat) || 0 : nc.mode === "country" ? Number(nc.pcts[r.country] ?? r.default_pct) : r.default_pct * factor]));
@@ -879,10 +969,11 @@ function drawNcPreview() {
   const box = $("#nc-preview");
   const rows = state.nc.preview?.countries;
   if (!box || !rows) return;
+  const kind = state.nc.kind || "salary_review", salary = kind === "salary_review";
   const pcts = ncPercents(), cur = state.nc.preview.currency;
-  box.innerHTML = table(["Country", "Eligible people", "Eligible payroll", "Budget %", "Budget", `Budget, ${esc(cur)}`], rows.map((r) => [
+  box.innerHTML = table(["Country", "Eligible people", salary ? "Eligible payroll" : "Total target", "Budget %", "Budget", `Budget, ${esc(cur)}`], rows.map((r) => [
     esc(r.country), fmt(r.headcount), money(r.payroll, r.currency),
-    state.nc.mode === "country" ? `<input type="number" step="0.1" min="0" max="30" data-ncpct="${esc(r.country)}" value="${pcts[r.country]}" aria-label="${esc(r.country)} budget percent">` : `<span data-ncv="${esc(r.country)}"></span>`,
+    salary && state.nc.mode === "country" ? `<input type="number" step="0.1" min="0" max="30" data-ncpct="${esc(r.country)}" value="${pcts[r.country]}" aria-label="${esc(r.country)} budget percent">` : `<span data-ncv="${esc(r.country)}"></span>`,
     `<span data-ncl="${esc(r.country)}"></span>`, `<span data-ncr="${esc(r.country)}"></span>`]), 1) + `<p class="sentence">Total budget <strong id="nc-sum"></strong> across ${fmt(rows.reduce((s, r) => s + r.headcount, 0))} eligible people.</p>`;
   updateNc();
 }
@@ -898,14 +989,15 @@ function updateNc() {
     $(`[data-ncr="${CSS.escape(r.country)}"]`).textContent = fmt(rep);
   });
   $("#nc-sum").textContent = `${state.nc.preview.currency} ${fmt(sum)}`;
-  const over = Object.entries(pcts).filter(([, p]) => p > 30 || p < 0).map(([k]) => k);
-  $("#nc-error").textContent = over.length ? `Budgets must be between 0% and 30% of payroll. Check ${over.join(", ")}.` : "";
+  const limit = BUDGET_MAX[state.nc.kind || "salary_review"];
+  const over = Object.entries(pcts).filter(([, p]) => p > limit || p < 0).map(([k]) => k);
+  $("#nc-error").textContent = over.length ? `Budgets must be between 0% and ${limit}%. Check ${over.join(", ")}.` : "";
 }
 
 async function loadNcPreview() {
-  const nc = state.nc;
+  const nc = state.nc, kind = nc.kind || "salary_review";
   if (!nc.cutoff) return;
-  nc.preview = await api(`/api/cycles/preview?cutoff=${nc.cutoff}&currency=${state.currency}`);
+  nc.preview = await api(`/api/cycles/preview?cutoff=${nc.cutoff}&currency=${state.currency}&kind=${kind}${kind === "bonus" ? `&company_factor=${Number(nc.factor ?? 1)}` : ""}`);
   if (nc.total == null) nc.total = Math.round(nc.preview.countries.reduce((s, r) => s + (r.default_pct * r.payroll_reporting) / 100, 0));
   drawNcPreview();
 }
@@ -933,19 +1025,39 @@ after.merit = () => {
     if (!Object.keys(country_budgets).length) return toast("No country budget changes to save");
     try { await send(`/api/cycles/${state.cycleId}`, "PUT", { country_budgets }); toast("Country budgets saved"); render(); } catch (err) { toast(err.message); }
   });
+  $("#save-stages")?.addEventListener("click", async () => {
+    try { await send(`/api/cycles/${state.cycleId}`, "PUT", { stages: { propose_by: $("#st-propose").value, approve_by: $("#st-approve").value } }); toast("Dates saved"); render(); } catch (err) { toast(err.message); }
+  });
+  $("#save-settings")?.addEventListener("click", async () => {
+    const settings = { rating_factors: Object.fromEntries($$("[data-rf]").map((i) => [i.dataset.rf, Number(i.value)])) };
+    if ($("#set-factor")) Object.assign(settings, { company_factor: Number($("#set-factor").value), period_start: $("#set-start").value, period_end: $("#set-end").value });
+    if ($("#set-vest")) Object.assign(settings, { vesting_years: Number($("#set-vest").value), grades: Object.fromEntries($$("[data-lg]").map((i) => [i.dataset.lg, Number(i.value)])) });
+    try { await send(`/api/cycles/${state.cycleId}`, "PUT", { settings }); toast("Plan saved and budgets recalculated"); render(); } catch (err) { toast(err.message); }
+  });
+  $("#approve-compliance")?.addEventListener("click", async () => {
+    try { const r = await send(`/api/cycles/${state.cycleId}/compliance/approve`, "POST", {}); toast(`Compliance budget approved for ${r.approved.people} people`); render(); } catch (err) { toast(err.message); }
+  });
   $("#rescale")?.addEventListener("click", async () => {
     if (!(parseAmount($("#total-budget").value) > 0)) return toast("Type an amount like 36.5 Cr, 40 L, 4.2M or 3,65,00,000");
     try { await send(`/api/cycles/${state.cycleId}`, "PUT", { total_budget: parseAmount($("#total-budget").value), currency: state.currency }); toast("Every budget rescaled"); render(); } catch (err) { toast(err.message); }
   });
   $("#apply-cycle")?.addEventListener("click", async () => {
-    const typed = window.prompt("This writes approved increases into employee pay and pay history, and cannot be undone here. Type APPLY to continue.");
+    const typed = window.prompt("This writes approved changes into employee pay, pay history or award records, and cannot be undone here. Type APPLY to continue.");
     if (typed !== "APPLY") return toast("Not applied");
-    try { const r = await send(`/api/cycles/${state.cycleId}/apply`, "POST", { confirm: "APPLY" }); toast(`Applied increases for ${r.applied} people`); render(); } catch (err) { toast(err.message); }
+    try { const r = await send(`/api/cycles/${state.cycleId}/apply`, "POST", { confirm: "APPLY" }); toast(`Applied for ${r.applied} people`); render(); } catch (err) { toast(err.message); }
   });
 };
 
 let sheet = null;
-const rowTotal = (r) => (Number(r.merit_pct) || 0) + (Number(r.correction_pct) || 0) + (r.promotion ? Number(r.promotion_pct) || 0 : 0);
+const rowTotal = (r) => (sheet?.award ? Number(r.award_pct) || 0 : (Number(r.merit_pct) || 0) + (Number(r.correction_pct) || 0) + (r.promotion ? Number(r.promotion_pct) || 0 : 0));
+const rowTopup = (r, t) => Math.max(0, ...(r.floors || []).map((f) => f.required - f.now * (1 + t / 100)));
+function rowFigures(r) {
+  const t = rowTotal(r);
+  if (sheet.award) { const amount = (r.target * t) / 100; return { t, cost: amount, amount, topup: 0, nfix: r.fixed }; }
+  const topup = rowTopup(r, t);
+  return { t, cost: (r.fixed * t) / 100, topup, nfix: r.fixed * (1 + t / 100) + topup };
+}
+const AWARD_SHOW = [["", "Everyone"], ["unfilled", "Nothing proposed yet"], ["above", "Above guideline"], ["below", "Below guideline"], ["prorated", "Joined during the year"]];
 const SHOW = [["", "Everyone"], ["unfilled", "No increase yet"], ["above", "Above guideline"], ["below", "Below guideline"],
   ["below_min", "Still below range minimum"], ["strong_low", "Strong performers low in range"], ["promo", "Promotions"]];
 const GROUPS = [["", "No grouping"], ["grade", "Grade"], ["bu", "BU"], ["location", "Location"], ["rating", "Rating"], ["designation", "Title"]];
@@ -954,11 +1066,13 @@ async function worksheet(cycleId, country, fn) {
   const d = await api(`/api/cycles/${cycleId}/worksheet?country=${encodeURIComponent(country)}&function=${encodeURIComponent(fn)}`);
   const key = `${cycleId}|${country}|${fn}`;
   if (state.ws?.key !== key) state.ws = { key, q: "", grade: "", bu: "", location: "", rating: "", show: "", group: "grade", sort: "", desc: false };
-  sheet = { ...d, cycleId, country, fn, changed: new Set() };
+  const award = d.cycle.kind !== "salary_review";
+  sheet = { ...d, cycleId, country, fn, award, changed: new Set() };
   $("#title").textContent = `${fn}, ${country}`;
-  $("#subtitle").textContent = `${d.cycle.name}. Increases take effect ${dateText(d.cycle.effective_date)}.`;
+  $("#subtitle").textContent = `${d.cycle.name}. ${{ salary_review: "Increases take effect", bonus: "Paid on", lti: "Granted on" }[d.cycle.kind]} ${dateText(d.cycle.effective_date)}.`;
   const ed = d.editable, cur = d.pool.currency, st = d.pool.status, admin = role() === "admin";
-  const buttons = (ed ? `<button type="button" class="btn" id="fill-guide">Fill blanks shown from guideline</button><button type="button" class="btn" id="save-sheet">Save changes</button>` : "") +
+  const letters = d.cycle.status === "applied" || st === "approved" ? `<a class="btn" href="/api/letters/${cycleId}?country=${encodeURIComponent(country)}&function=${encodeURIComponent(fn)}" target="_blank" rel="noopener">Letters</a>` : "";
+  const buttons = letters + (ed ? `<button type="button" class="btn" id="fill-guide">Fill blanks shown from guideline</button><button type="button" class="btn" id="save-sheet">Save changes</button>` : "") +
     (!admin && ed ? `<button type="button" class="btn primary" id="submit-sheet">Submit for approval</button>` : "") +
     (admin && st === "submitted" && d.cycle.status === "open" ? `<button type="button" class="btn primary" data-pact="approve" data-pool="${esc(country)}|${esc(fn)}">Approve</button><button type="button" class="btn" data-pact="return" data-pool="${esc(country)}|${esc(fn)}">Return</button>` : "");
   const opts = (field) => [...new Set(d.rows.map((r) => String(r[field] ?? "")))].sort();
@@ -966,42 +1080,58 @@ async function worksheet(cycleId, country, fn) {
   const pick = (id, name, values, all) => `<label>${name}<select data-wsf="${id}">${[["", all], ...values.map((v) => [v, v])].map(([v, l]) => `<option value="${esc(v)}" ${w[id] === v ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></label>`;
   const filters = `<div class="controls ws-filters"><label>Search<input type="search" id="ws-q" value="${esc(w.q)}" placeholder="Name, ID or title"></label>
       ${pick("grade", "Grade", opts("grade"), "All")}${pick("bu", "BU", opts("bu"), "All")}${pick("location", "Location", opts("location"), "All")}${pick("rating", "Rating", opts("rating"), "All")}
-      <span class="sep"></span><label>Show<select data-wsf="show">${SHOW.map(([v, l]) => `<option value="${v}" ${w.show === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+      <span class="sep"></span><label>Show<select data-wsf="show">${(award ? AWARD_SHOW : SHOW).map(([v, l]) => `<option value="${v}" ${w.show === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
       <label>Group by<select data-wsf="group">${GROUPS.map(([v, l]) => `<option value="${v}" ${w.group === v ? "selected" : ""}>${l}</option>`).join("")}</select></label></div>`;
-  return `<p><a href="#/merit">Back to ${admin ? "merit cycle" : "my budgets"}</a></p>
+  return `<p><a href="#/merit">Back to ${admin ? "pay cycles" : "my budgets"}</a></p>
     <div class="sticky"><section class="block"><div class="toolbar"><div class="row"><h2>Budget</h2>${statusBadge(st)}<span class="muted" id="dirty"></span></div><div class="row">${buttons}</div></div>
-      <dl class="figures compact"><div><dt>Budget, ${esc(cur)}</dt><dd>${nf(cur).format(d.pool.amount)} <small>${+d.pool.budget_pct.toFixed(2)}%</small></dd></div><div><dt>Proposed</dt><dd id="ws-spent"></dd></div>
-      <div><dt>Remaining</dt><dd id="ws-left"></dd></div><div><dt>Average increase</dt><dd id="ws-avg"></dd></div><div><dt>Promotions</dt><dd id="ws-promo"></dd></div></dl><div id="ws-bar"></div>
+      <dl class="figures compact"><div><dt>Budget, ${esc(cur)}</dt><dd>${nf(cur).format(d.pool.amount)} <small>${+d.pool.budget_pct.toFixed(2)}%${award ? " of target" : ""}</small></dd></div><div><dt>Proposed</dt><dd id="ws-spent"></dd></div>
+      <div><dt>Remaining</dt><dd id="ws-left"></dd></div><div><dt>${award ? "Average, % of target" : "Average increase"}</dt><dd id="ws-avg"></dd></div>
+      <div><dt>${award ? "People with nothing" : "Statutory top-ups"}</dt><dd id="ws-promo"></dd></div></dl><div id="ws-bar"></div>
       ${d.pool.note ? `<p class="note">Note from the rewards team: ${esc(d.pool.note)}</p>` : ""}${ed ? "" : `<p class="note">This budget is ${esc(st.replace("_", " "))}${d.cycle.status !== "open" ? " and the cycle is not open" : ""}, so it is read only.</p>`}
       ${filters}<div id="ws-shown"></div></section></div>
-    <section class="block"><p class="sub">Guideline comes from the matrix for each person's rating and compa-ratio. Totals over the guideline by more than 2 points, and new pay still below the range minimum, are marked in red.</p><div id="ws-table"></div></section>`;
+    <section class="block"><p class="sub">${award
+      ? `${d.cycle.kind === "bonus" ? "Target is the person's variable pay, prorated for people who joined during the year" : "Target is the grade's share of fixed pay"}. Guideline is the budget % times the rating multiplier, scaled so that paying everyone at guideline uses exactly the budget. Proposals more than 25 points from the guideline are marked in red.`
+      : "Guideline comes from the matrix for each person's rating and compa-ratio. Totals over the guideline by more than 2 points, and new pay still below the range minimum, are marked in red. A statutory top-up is added when the new pay would fall below a minimum wage in the 12 months after the review. It comes from the compliance budget, not yours."}</p><div id="ws-table"></div></section>`;
 }
 
 function sheetMatches(r) {
   const w = state.ws, t = rowTotal(r), q = w.q.trim().toLowerCase();
   if (q && !`${r.emp_id} ${r.name} ${r.designation}`.toLowerCase().includes(q)) return false;
   for (const f of ["grade", "bu", "location", "rating"]) if (w[f] && String(r[f] ?? "") !== w[f]) return false;
+  if (sheet.award) return { "": true, unfilled: t === 0, above: t > r.guideline + 25, below: t < r.guideline - 25, prorated: r.proration < 1 }[w.show];
   const nfix = r.fixed * (1 + t / 100);
   return { "": true, unfilled: t === 0, above: t > r.guideline + 2, below: t < r.guideline - 2, below_min: !!r.range && nfix < r.range.min,
     strong_low: (r.rating || 0) >= 4 && r.compa != null && r.compa < 0.9, promo: !!r.promotion }[w.show];
 }
 
+function awardRow(r, i) {
+  const ed = sheet.editable, cur = sheet.pool.currency;
+  const cells = [empLink(r.emp_id, r.name), esc(r.grade), r.rating ?? "–", r.gender === "Female" ? "W" : r.gender === "Male" ? "M" : "–", nf(cur).format(r.fixed),
+    `${nf(cur).format(Math.round(r.target))}${r.proration < 1 ? ` <small class="muted">${Math.round(r.proration * 100)}% of year</small>` : ""}`, pct(r.guideline, 0),
+    ed ? `<input type="number" step="1" min="0" max="200" data-i="${i}" data-f="award_pct" value="${r.award_pct}" aria-label="Payout percent of target for ${esc(r.name)}">` : pct(r.award_pct, 0)];
+  return `<tr data-row="${i}">${cells.map((c, k) => `<td${k >= 4 && k <= 6 ? ' class="n"' : ""}>${c}</td>`).join("")}<td class="n"><span data-tot="${i}"></span></td>
+    <td>${ed ? `<input type="text" maxlength="300" data-i="${i}" data-f="comment" value="${esc(r.comment)}" aria-label="Comment">` : esc(r.comment)}</td></tr>`;
+}
+
 function sheetRow(r, i) {
+  if (sheet.award) return awardRow(r, i);
   const ed = sheet.editable, cur = sheet.pool.currency;
   const cells = [empLink(r.emp_id, r.name), esc(r.grade), r.rating ?? "–", r.gender === "Female" ? "W" : r.gender === "Male" ? "M" : "–", nf(cur).format(r.fixed), ratio(r.compa), pct(r.guideline),
     ed ? `<input type="number" step="0.1" min="0" max="30" data-i="${i}" data-f="merit_pct" value="${r.merit_pct}" aria-label="Merit percent for ${esc(r.name)}">` : pct(r.merit_pct),
     ed && r.can_promote ? `<input type="checkbox" data-i="${i}" data-f="promotion" ${r.promotion ? "checked" : ""} aria-label="Promote ${esc(r.name)}">` : r.promotion ? "Yes" : "–",
     ed && r.can_promote ? `<input type="number" step="0.5" min="0" max="40" data-i="${i}" data-f="promotion_pct" value="${r.promotion_pct}" ${r.promotion ? "" : "disabled"} aria-label="Promotion percent">` : r.promotion ? pct(r.promotion_pct) : "–",
     ed ? `<input type="number" step="0.5" min="0" max="50" data-i="${i}" data-f="correction_pct" value="${r.correction_pct}" aria-label="Correction percent">` : pct(r.correction_pct)];
-  return `<tr data-row="${i}">${cells.map((c, k) => `<td${k >= 4 && k <= 6 ? ' class="n"' : ""}>${c}</td>`).join("")}<td class="n"><span data-tot="${i}"></span></td><td class="n"><span data-new="${i}"></span></td><td class="n"><span data-ncr="${i}"></span></td>
+  return `<tr data-row="${i}">${cells.map((c, k) => `<td${k >= 4 && k <= 6 ? ' class="n"' : ""}>${c}</td>`).join("")}<td class="n"><span data-tot="${i}"></span></td><td class="n"><span data-top="${i}"></span></td><td class="n"><span data-new="${i}"></span></td><td class="n"><span data-ncr="${i}"></span></td>
     <td>${ed ? `<input type="text" maxlength="300" data-i="${i}" data-f="comment" value="${esc(r.comment)}" aria-label="Comment">` : esc(r.comment)}</td></tr>`;
 }
 
 const WS_COLUMNS = [["name", "Employee"], ["grade", "Grade"], ["rating", "Rating"], ["gender", "Gender"], ["fixed", "Fixed, {cur}"], ["compa", "Compa"], ["guideline", "Guideline"],
-  ["merit_pct", "Merit %"], ["promotion", "Promote"], ["promotion_pct", "Promotion %"], ["correction_pct", "Correction %"], ["total", "Total"], ["new_fixed", "New fixed"], ["new_compa", "New compa"], ["comment", "Comment"]];
+  ["merit_pct", "Merit %"], ["promotion", "Promote"], ["promotion_pct", "Promotion %"], ["correction_pct", "Correction %"], ["total", "Total"], ["topup", "Top-up"], ["new_fixed", "New fixed"], ["new_compa", "New compa"], ["comment", "Comment"]];
+const WS_AWARD_COLUMNS = [["name", "Employee"], ["grade", "Grade"], ["rating", "Rating"], ["gender", "Gender"], ["fixed", "Fixed, {cur}"], ["target", "Target"], ["guideline", "Guideline"],
+  ["award_pct", "% of target"], ["amount", "Amount"], ["comment", "Comment"]];
 function sheetKey(r, key) {
-  const t = rowTotal(r), nfix = r.fixed * (1 + t / 100);
-  const v = { total: t, new_fixed: nfix, new_compa: r.range ? nfix / r.range.mid : null, promotion: r.promotion ? 1 : 0,
+  const { t, nfix, topup, amount } = rowFigures(r);
+  const v = { total: t, new_fixed: nfix, topup, amount, award_pct: Number(r.award_pct) || 0, new_compa: r.range ? nfix / r.range.mid : null, promotion: r.promotion ? 1 : 0,
     merit_pct: Number(r.merit_pct) || 0, promotion_pct: r.promotion ? Number(r.promotion_pct) || 0 : 0, correction_pct: Number(r.correction_pct) || 0 }[key];
   if (v !== undefined) return v;
   const raw = r[key];
@@ -1018,44 +1148,53 @@ function drawSheet() {
   const keys = [...groups.keys()].sort((a, b) => (w.group === "rating" ? Number(b) - Number(a) : a.localeCompare(b)));
   if (w.sort) groups.forEach((ids) => ids.sort((a, b) => compareValues(sheetKey(sheet.rows[a], w.sort), sheetKey(sheet.rows[b], w.sort), w.desc)));
   sheet.groups = groups;
-  const head = WS_COLUMNS.map(([key, text]) => sortHead("wssort", w.sort, w.desc, key, text.replace("{cur}", esc(cur))));
+  const cols = sheet.award ? WS_AWARD_COLUMNS : WS_COLUMNS, numeric = sheet.award ? [4, 5, 6, 8] : [4, 5, 6, 11, 12, 13, 14];
+  const head = cols.map(([key, text]) => sortHead("wssort", w.sort, w.desc, key, text.replace("{cur}", esc(cur))));
   const body = keys.map((k) => (w.group ? `<tr class="grouprow"><td colspan="${head.length}"><strong>${esc(GROUPS.find((g) => g[0] === w.group)[1])} ${esc(k)}</strong> <span class="muted" data-gs="${esc(k)}"></span></td></tr>` : "") +
     groups.get(k).map((i) => sheetRow(sheet.rows[i], i)).join("")).join("");
-  box.innerHTML = shown.length ? `<div class="scroll sheetwrap"><table class="sheet"><thead><tr>${head.map((h, k) => `<th${(k >= 4 && k <= 6) || (k >= 11 && k <= 13) ? ' class="n"' : ""}>${h}</th>`).join("")}</tr></thead><tbody>${body}</tbody></table></div>`
+  box.innerHTML = shown.length ? `<div class="scroll sheetwrap"><table class="sheet"><thead><tr>${head.map((h, k) => `<th${numeric.includes(k) ? ' class="n"' : ""}>${h}</th>`).join("")}</tr></thead><tbody>${body}</tbody></table></div>`
     : empty("No one matches these filters.");
   refreshSheet();
 }
 
 function refreshSheet() {
   if (!sheet) return;
-  const cur = sheet.pool.currency;
-  let spent = 0, payroll = 0, promos = 0;
+  const cur = sheet.pool.currency, award = sheet.award;
+  let spent = 0, base = 0, extra = 0;
   const per = [];
   sheet.rows.forEach((r, i) => {
-    const t = rowTotal(r), nfix = r.fixed * (1 + t / 100);
-    per[i] = { t, cost: (r.fixed * t) / 100 };
-    spent += per[i].cost; payroll += r.fixed; promos += r.promotion ? 1 : 0;
-    const tot = $(`[data-tot="${i}"]`), nw = $(`[data-new="${i}"]`), ncr = $(`[data-ncr="${i}"]`);
+    const f = rowFigures(r);
+    per[i] = f;
+    spent += f.cost; base += award ? r.target : r.fixed;
+    extra += award ? (f.t === 0 ? 1 : 0) : f.topup > 0 ? 1 : 0;
+    const tot = $(`[data-tot="${i}"]`);
     if (!tot) return;
-    tot.textContent = pct(t); nw.textContent = nf(cur).format(Math.round(nfix)); ncr.textContent = r.range ? ratio(nfix / r.range.mid) : "–";
-    tot.parentElement.classList.toggle("over", t > r.guideline + 2);
-    nw.parentElement.classList.toggle("over", !!r.range && nfix < r.range.min);
+    if (award) {
+      tot.textContent = nf(cur).format(Math.round(f.amount));
+      tot.parentElement.classList.toggle("over", Math.abs(f.t - r.guideline) > 25);
+    } else {
+      const nw = $(`[data-new="${i}"]`), ncr = $(`[data-ncr="${i}"]`), top = $(`[data-top="${i}"]`);
+      tot.textContent = pct(f.t); nw.textContent = nf(cur).format(Math.round(f.nfix)); ncr.textContent = r.range ? ratio(f.nfix / r.range.mid) : "–";
+      top.innerHTML = f.topup > 0 ? `<span class="topup" title="${esc(r.floors.map((x) => `${x.rule} from ${x.from}`).join("; "))}">+${nf(cur).format(Math.round(f.topup))}</span>` : `<span class="muted">–</span>`;
+      tot.parentElement.classList.toggle("over", f.t > r.guideline + 2);
+      nw.parentElement.classList.toggle("over", !!r.range && f.nfix < r.range.min);
+    }
     tot.closest("tr").classList.toggle("changed", sheet.changed.has(i));
   });
   const amount = sheet.pool.amount;
   $("#ws-spent").innerHTML = `${nf(cur).format(Math.round(spent))} <small>${amount ? ((100 * spent) / amount).toFixed(1) : 0}%</small>`;
   $("#ws-left").innerHTML = `<span class="${amount - spent < 0 ? "error" : ""}">${nf(cur).format(Math.round(amount - spent))}</span>`;
-  $("#ws-avg").textContent = pct(payroll ? (100 * spent) / payroll : 0, 2);
-  $("#ws-promo").textContent = promos;
+  $("#ws-avg").textContent = pct(base ? (100 * spent) / base : 0, award ? 0 : 2);
+  $("#ws-promo").textContent = fmt(extra);
   $("#ws-bar").innerHTML = budgetBar(spent, amount);
   $("#dirty").textContent = sheet.changed.size ? `${sheet.changed.size} unsaved change${sheet.changed.size > 1 ? "s" : ""}` : "";
-  const summarise = (ids, lead) => { const pay = ids.reduce((s, i) => s + sheet.rows[i].fixed, 0), cost = ids.reduce((s, i) => s + per[i].cost, 0);
-    return `${lead} Proposed ${nf(cur).format(Math.round(cost))}, average ${pct(pay ? (100 * cost) / pay : 0, 2)}.`; };
+  const summarise = (ids, lead) => { const pay = ids.reduce((s, i) => s + (award ? sheet.rows[i].target : sheet.rows[i].fixed), 0), cost = ids.reduce((s, i) => s + per[i].cost, 0);
+    return `${lead} Proposed ${nf(cur).format(Math.round(cost))}, average ${pct(pay ? (100 * cost) / pay : 0, award ? 0 : 2)}${award ? " of target" : ""}.`; };
   if (sheet.groups) {
     sheet.groups.forEach((ids, k) => { const el = $(`[data-gs="${CSS.escape(k)}"]`); if (el) el.textContent = summarise(ids, `${ids.length} people.`); });
     const all = [...sheet.groups.values()].flat(), w = state.ws;
     const filters = [...(w.q.trim() ? [`Search: “${w.q.trim()}”`] : []), ...["grade", "bu", "location", "rating"].filter((f) => w[f]).map((f) => `${f === "bu" ? "BU" : f[0].toUpperCase() + f.slice(1)}: ${w[f]}`),
-      ...(w.show ? [`Show: ${SHOW.find(([v]) => v === w.show)[1]}`] : [])];
+      ...(w.show ? [`Show: ${(award ? AWARD_SHOW : SHOW).find(([v]) => v === w.show)[1]}`] : [])];
     const grouped = w.group ? sheet.groups.size : 0;
     const shownEl = $("#ws-shown");
     if (shownEl) shownEl.innerHTML = countBar({ noun: "person", nouns: "people", total: all.length, all: sheet.rows.length, filters, clear: "ws",
@@ -1064,7 +1203,9 @@ function refreshSheet() {
 }
 
 async function saveSheet(quiet) {
-  const rows = [...sheet.changed].map((i) => { const r = sheet.rows[i]; return { emp_id: r.emp_id, merit_pct: Number(r.merit_pct) || 0, promotion: !!r.promotion, promotion_pct: Number(r.promotion_pct) || 0, correction_pct: Number(r.correction_pct) || 0, comment: r.comment || "" }; });
+  const rows = [...sheet.changed].map((i) => { const r = sheet.rows[i];
+    return sheet.award ? { emp_id: r.emp_id, award_pct: Number(r.award_pct) || 0, comment: r.comment || "" }
+      : { emp_id: r.emp_id, merit_pct: Number(r.merit_pct) || 0, promotion: !!r.promotion, promotion_pct: Number(r.promotion_pct) || 0, correction_pct: Number(r.correction_pct) || 0, comment: r.comment || "" }; });
   if (!rows.length) { if (!quiet) toast("Nothing to save"); return true; }
   try {
     await send(`/api/cycles/${sheet.cycleId}/proposals`, "PUT", { country: sheet.country, function: sheet.fn, rows });
@@ -1088,7 +1229,8 @@ after.worksheet = () => {
     let n = 0;
     [...(sheet.groups?.values() || [])].flat().forEach((i) => {
       const r = sheet.rows[i];
-      if (!r.saved && !Number(r.merit_pct)) { r.merit_pct = r.guideline; const el = $(`[data-i="${i}"][data-f="merit_pct"]`); if (el) el.value = r.guideline; sheet.changed.add(i); n++; }
+      const f = sheet.award ? "award_pct" : "merit_pct";
+      if (!r.saved && !Number(r[f])) { r[f] = r.guideline; const el = $(`[data-i="${i}"][data-f="${f}"]`); if (el) el.value = r.guideline; sheet.changed.add(i); n++; }
     });
     refreshSheet(); toast(n ? `Filled ${n} people from the guideline. Save to keep them.` : "Everyone shown already has a value");
   });
@@ -1225,6 +1367,8 @@ $("#login-form").addEventListener("submit", async (e) => {
 window.addEventListener("hashchange", () => { if (meta) render(); });
 
 document.addEventListener("click", async (e) => {
+  const opener = e.target.closest("[data-opencycle]");
+  if (opener) { state.cycleId = Number(opener.dataset.opencycle); state.newCycle = false; }
   const row = e.target.closest("tr[data-href]");
   if (row && !e.target.closest("a,button,input,select,summary,details")) { location.hash = row.dataset.href; return; }
   const t = e.target.closest("button");
@@ -1235,6 +1379,12 @@ document.addEventListener("click", async (e) => {
   if (t.dataset.csort) { const c = state.cases; c.desc = c.sort === t.dataset.csort ? !c.desc : t.dataset.csort === "cost"; c.sort = t.dataset.csort; c.page = 1; render(); return; }
   if (t.dataset.wssort) { const w = state.ws; w.desc = w.sort === t.dataset.wssort ? !w.desc : !["name", "grade", "gender", "comment"].includes(t.dataset.wssort); w.sort = t.dataset.wssort; drawSheet(); return; }
   if (t.dataset.pmc) { state.pmCountry = t.dataset.pmc; render(); return; }
+  if (t.dataset.rstatus !== undefined) { state.req.status = t.dataset.rstatus; render(); return; }
+  if (t.dataset.rdecide) {
+    const note = $(`[data-rnote="${t.dataset.rid}"]`)?.value || "";
+    try { await send(`/api/requests/${t.dataset.rid}/decide`, "POST", { decision: t.dataset.rdecide, note }); toast(t.dataset.rdecide === "approve" ? "Approved and written to pay history" : "Rejected"); render(); } catch (err) { toast(err.message); }
+    return;
+  }
   if (t.dataset.rshow !== undefined) { state.roles.show = t.dataset.rshow; render(); return; }
   if (t.id === "logout") { await api("/api/logout", { method: "POST" }); location.hash = ""; location.reload(); }
   if (t.dataset.kind !== undefined) { state.kind = t.dataset.kind; state.page = 1; render(); }
@@ -1247,13 +1397,17 @@ document.addEventListener("click", async (e) => {
   if (t.dataset.fn) { state.poolFunction = t.dataset.fn; render(); }
   if (t.dataset.cycle) { state.cycleId = Number(t.dataset.cycle); state.newCycle = false; render(); }
   if (t.dataset.ncmode) { state.nc.mode = t.dataset.ncmode; render(); }
+  if (t.dataset.nckind) { state.nc.kind = t.dataset.nckind; state.nc.preview = null; state.nc.total = null; render(); }
   if (t.id === "nc-cancel") { state.newCycle = false; render(); }
   if (t.id === "nc-go") {
     const nc = state.nc;
     if ($("#nc-error").textContent) return;
     try {
       const pcts = ncPercents();
-      const r = await send("/api/cycles", "POST", { name: nc.name, effective_date: nc.eff, eligibility_cutoff: nc.cutoff,
+      const kind = nc.kind || "salary_review";
+      const settings = kind === "bonus" ? { company_factor: Number(nc.factor ?? 1), period_start: nc.pstart || "", period_end: nc.pend || "" } : {};
+      const r = await send("/api/cycles", "POST", { name: nc.name, effective_date: nc.eff, eligibility_cutoff: nc.cutoff, kind, settings,
+        stages: { propose_by: nc.propose_by || "", approve_by: nc.approve_by || "" },
         country_budgets: Object.fromEntries(Object.entries(pcts).map(([k, v]) => [k, Math.round(v * 100) / 100])) });
       state.cycleId = r.id; state.newCycle = false; state.nc = { ...nc, name: "", eff: "", total: null, preview: null };
       toast("Cycle created as a draft. Open it when budgets look right."); render();
@@ -1297,8 +1451,9 @@ document.addEventListener("input", (e) => {
   const el = e.target;
   if (el.dataset.i !== undefined && sheet && route().view === "worksheet") sheetInput(el);
   if (el.id === "ws-q" && state.ws) { clearTimeout(searchTimer); searchTimer = setTimeout(() => { state.ws.q = el.value; drawSheet(); }, 200); }
-  if (["nc-name", "nc-eff", "nc-total", "nc-flat"].includes(el.id)) {
-    state.nc[{ "nc-name": "name", "nc-eff": "eff", "nc-total": "total", "nc-flat": "flat" }[el.id]] = el.id === "nc-total" ? parseAmount(el.value) : el.value;
+  const ncKey = { "nc-name": "name", "nc-eff": "eff", "nc-total": "total", "nc-flat": "flat", "nc-propose": "propose_by", "nc-approve": "approve_by", "nc-factor": "factor", "nc-pstart": "pstart", "nc-pend": "pend" }[el.id];
+  if (ncKey) {
+    state.nc[ncKey] = el.id === "nc-total" ? parseAmount(el.value) : el.value;
     if (el.id === "nc-total") amountHint(el, "#nc-total-hint");
     if (el.id === "nc-total" || el.id === "nc-flat") updateNc();
   }
@@ -1313,7 +1468,7 @@ document.addEventListener("change", async (e) => {
   if (t.id === "emp-flagged") { state.emp.flagged = t.checked; state.emp.page = 1; refreshEmployees(); }
   if (t.id === "dimension") { state.dimension = t.value; render(); }
   if (t.dataset.wsf && state.ws) { state.ws[t.dataset.wsf] = t.value; drawSheet(); }
-  if (t.id === "nc-cut") { state.nc.cutoff = t.value; loadNcPreview().catch((err) => toast(err.message)); }
+  if (t.id === "nc-cut" || t.id === "nc-factor") { if (t.id === "nc-cut") state.nc.cutoff = t.value; loadNcPreview().catch((err) => toast(err.message)); }
   try {
     if (t.id === "emp-file" && t.files[0]) await previewImport(t.files[0]);
     for (const [id, path, out, word] of [["range-file", "/api/import/ranges", "#range-result", "pay ranges"], ["history-file", "/api/import/history", "#history-result", "history rows"]]) {
@@ -1517,3 +1672,131 @@ async function payModelView() {
     <div class="grid2"><section class="block"><h2>Function differences</h2><p class="sub">Pay for the same points, against ${esc(s.function_premiums[0].name)}.</p>${prem(s.function_premiums, "Function")}</section>
       <section class="block"><h2>Location differences</h2><p class="sub">Pay for the same points, against ${esc(s.location_premiums[0].name)}.</p>${prem(s.location_premiums, "Location")}</section></div>`;
 }
+
+const STAGE_STEPS = [["Plan", null], ["Propose", "propose_by"], ["Review and approve", "approve_by"], ["Apply", null], ["Done", "effective"]];
+const KIND_LABEL = { salary_review: "Salary review", bonus: "Bonus", lti: "Long-term incentive" };
+
+function stageTrack(c) {
+  const at = STAGE_STEPS.findIndex(([s]) => s === c.stage);
+  return `<ol class="stages" aria-label="Cycle stage: ${esc(c.stage)}">${STAGE_STEPS.map(([s, key], i) => {
+    const when = key === "effective" ? c.effective_date : key ? c.stages?.[key] : null;
+    const label = key === "effective" ? (c.kind === "salary_review" ? "Takes effect" : c.kind === "bonus" ? "Paid" : "Granted") : key ? "Due" : "";
+    return `<li class="${i < at ? "done" : i === at ? "now" : ""}"${i === at ? ' aria-current="step"' : ""}><span class="dot" aria-hidden="true"></span><b>${esc(s)}</b>${when ? `<small>${label} ${dateText(when)}</small>` : ""}</li>`;
+  }).join("")}</ol>`;
+}
+
+const kindBadge = (k) => `<span class="kind ${esc(k)}">${esc(KIND_LABEL[k] || k)}</span>`;
+
+async function homeView() {
+  const d = await api(`/api/home?currency=${encodeURIComponent(state.currency)}`);
+  const cur = d.currency, admin = role() === "admin";
+  $("#subtitle").textContent = admin ? "Your pay cycles, what is waiting for a decision, and whether pay stays compliant." : "Whether pay in your scope is compliant and healthy.";
+  const cycles = admin ? (d.cycles.length ? d.cycles.map((c) => {
+    const s = c.by_status, stat = c.statutory;
+    const lines = [];
+    if (c.status !== "draft") lines.push(`${fmt(s.submitted)} of ${fmt(c.pools)} budgets submitted, ${fmt(s.approved)} approved.`);
+    if (c.overdue.length) lines.push(`<span class="error">${plural(c.overdue.length, "budget")} past the proposal deadline: ${esc([...new Set(c.overdue.map((o) => o.owner || "unassigned"))].join(", "))}.</span>`);
+    if (stat && stat.people) lines.push(`<span class="${stat.state === "approved" ? "" : "warn-text"}">${plural(stat.people, "person", "people")} need a statutory top-up, ${compact(stat.total, cur)} in total. Compliance budget ${stat.state === "approved" ? "approved" : stat.state === "changed" ? "needs re-approval" : "waiting for approval"}.</span>`);
+    return `<article class="cycle-card"><div class="toolbar"><div class="row"><h3>${esc(c.name)}</h3>${kindBadge(c.kind)}</div><a class="btn small" href="#/merit" data-opencycle="${c.id}">Open cycle</a></div>
+      ${stageTrack(c)}<dl class="figures compact"><div><dt>Budget, ${esc(cur)}</dt><dd>${compact(c.budget, cur)}</dd></div><div><dt>Proposed</dt><dd>${compact(c.spent, cur)} <small>${c.used_pct}%</small></dd></div></dl>
+      ${budgetBar(c.spent, c.budget)}${lines.length ? `<p class="note">${lines.join(" ")}</p>` : ""}</article>`;
+  }).join("") : empty("No cycle in progress. Start one from Pay cycles.")) : "";
+  const groups = Object.values(d.approvals.reduce((m, a) => { const k = `${a.cycle_id}|${a.function}`; (m[k] ||= []).push(a); return m; }, {}));
+  const approvalLine = (g) => {
+    const a = g[0], link = (x) => `<a href="#/worksheet/${x.cycle_id}/${encodeURIComponent(x.country)}/${encodeURIComponent(x.function)}">${esc(x.country)}</a>`;
+    if (g.length === 1) return `<a href="#/worksheet/${a.cycle_id}/${encodeURIComponent(a.country)}/${encodeURIComponent(a.function)}">${esc(a.function)}, ${esc(a.country)}</a> submitted by ${esc(a.owner || "–")} for ${esc(a.cycle)}. ${money(a.spent, a.currency)} proposed, ${a.used_pct}% of budget.`;
+    return `${esc(a.owner || "–")} submitted ${g.length} ${esc(a.function)} budgets for ${esc(a.cycle)}, using ${Math.min(...g.map((x) => x.used_pct))}% to ${Math.max(...g.map((x) => x.used_pct))}% of budget: ${g.map(link).join(", ")}.`;
+  };
+  const waiting = admin ? [...groups.map((g) => `<li><span class="sw warning" aria-hidden="true">!</span><div>${approvalLine(g)}</div></li>`),
+    ...(d.requests_pending ? [`<li><span class="sw warning" aria-hidden="true">!</span><div><a href="#/requests">${plural(d.requests_pending, "off-cycle request")}</a> waiting for a decision.</div></li>`] : [])] : [];
+  const comp = d.compliance;
+  const upcoming = comp.upcoming.length ? table(["Country", "Rule", "From", "New rate", "People it would affect"], comp.upcoming.map((u) => [esc(u.country), esc(u.rule), dateText(u.from), `${plain(u.amount)} ${esc(u.unit)}`, u.affected ? `<strong>${fmt(u.affected)}</strong>` : "0"]), 4)
+    : empty("No announced rate changes in the next 12 months.");
+  const h = d.health;
+  return `${admin ? `<section class="block"><h2>Cycles in progress</h2><p class="sub">Salary reviews, bonuses and long-term incentives that have not been applied yet.</p><div class="cycle-cards">${cycles}</div></section>
+    <section class="block"><h2>Waiting for you</h2>${waiting.length ? `<ul class="checks">${waiting.join("")}</ul>` : empty("Nothing needs a decision right now.")}</section>` : ""}
+    <section class="block"><div class="toolbar"><h2>Guardrails</h2><a class="btn small" href="#/compliance">Open compliance</a></div>
+      <p class="sentence"><strong>${fmt(comp.today)}</strong> ${comp.today === 1 ? "person is" : "people are"} below a minimum wage today.${comp.next_effective ? ` At current pay, <strong>${fmt(comp.at_next)}</strong> would be on ${dateText(comp.next_effective)}, when the next salary review takes effect. The review tops them up from the compliance budget.` : ""}</p>
+      <h3 class="note">Announced minimum wage changes</h3>${upcoming}</section>
+    <section class="block"><h2>Pay health</h2><dl class="figures"><div><dt>People</dt><dd>${fmt(h.people)}</dd></div><div><dt>Average compa-ratio</dt><dd>${h.avg_compa == null ? "–" : ratio(h.avg_compa)}</dd></div>
+      <div><dt>Below range minimum</dt><dd>${fmt(h.below_min)}</dd></div><div><dt>Above range maximum</dt><dd>${fmt(h.above_max)}</dd></div><div><dt>People with cases</dt><dd><a href="#/cases">${fmt(h.with_cases)}</a></dd></div></dl></section>
+    ${admin && d.recent?.length ? `<section class="block"><h2>Recently applied</h2>${table(["Cycle", "Type", "Effective"], d.recent.map((c) => [`<a href="#/merit" data-opencycle="${c.id}">${esc(c.name)}</a>`, esc(KIND_LABEL[c.kind]), dateText(c.effective_date)]))}</section>` : ""}`;
+}
+
+async function calibrationView() {
+  const list = (await api("/api/cycles")).filter((c) => c.status !== "draft");
+  if (!list.length) return `<section class="block">${empty("Calibration needs a cycle that is open or done. Open a cycle first.")}</section>`;
+  if (!list.some((c) => c.id === state.cycleId)) state.cycleId = (list.find((c) => c.status === "open") || list[0]).id;
+  const d = await api(`/api/cycles/${state.cycleId}/calibration`);
+  const award = d.cycle.kind !== "salary_review", unit = d.unit;
+  $("#subtitle").textContent = "Check that proposals treat people consistently across functions before you approve them.";
+  const cell = (c) => c.n ? `<span class="cal"><strong>${pct(c.avg, award ? 0 : 2)}</strong><small>guide ${pct(c.guide, award ? 0 : 2)}, ${plural(c.n, "person", "people")}</small></span>` : `<span class="muted">–</span>`;
+  const grid = table(["Rating", ...d.labels.map((l) => award ? "All" : `Compa ${esc(l)}`)], d.grid.map((r) => [`<strong>${r.rating}</strong>`, ...r.cells.map(cell)]), 1, "matrix");
+  const maxAvg = Math.max(...d.functions.map((f) => f.avg), 1);
+  const funcs = d.functions.length ? table(["Function", "People", `Average, ${unit}`, "Rating 5", "Rating 4", "Rating 3", "Rating 2", "Rating 1"],
+    d.functions.map((f) => [esc(f.function), fmt(f.n), `<span class="minicell">${miniBar(f.avg, maxAvg * 1.1)}${pct(f.avg, award ? 0 : 2)}</span>`,
+      ...["5", "4", "3", "2", "1"].map((r) => f.by_rating[r] == null ? `<span class="muted">–</span>` : pct(f.by_rating[r], award ? 0 : 2))]), 2) : empty("No proposals yet.");
+  const out = d.outliers.length ? table(["Employee", "Function", "Country", "Grade", "Rating", "Proposed", "Guideline", "Difference", "Comment"],
+    d.outliers.map((o) => [empLink(o.emp_id, o.name), esc(o.function), esc(o.country), esc(o.grade), o.rating ?? "–", pct(o.pct, award ? 0 : 2), pct(o.guideline, award ? 0 : 2),
+      `<span class="${o.diff > 0 ? "warn-text" : "error"}">${o.diff > 0 ? "+" : ""}${o.diff.toFixed(award ? 0 : 2)} pts</span>`, o.comment ? esc(o.comment) : `<span class="muted">No comment</span>`]), 6)
+    : empty(`Every proposal is within ${d.limit} points of its guideline.`);
+  return `<section class="block"><div class="toolbar"><div class="row"><h2>${esc(d.cycle.name)}</h2>${kindBadge(d.cycle.kind)}</div>${list.length > 1 ? cycleSelect(list) : ""}</div>
+      <p class="sub">Average proposed ${award ? "payout" : "increase"} against the guideline, by rating${award ? "" : " and position in range"}. Higher ratings should get more. ${award ? "" : "People low in their range should get more than people high in it."}</p>${grid}</section>
+    <section class="block"><h2>By function</h2><p class="sub">Two functions giving very different amounts to the same rating is worth a conversation.</p>${funcs}</section>
+    <section class="block"><h2>Outliers</h2><p class="sub">Proposals more than ${d.limit} points from their guideline. Check that each has a reason.</p>
+      ${d.outliers.length ? countBar({ noun: "outlier", total: d.outliers.length, filterable: false, notes: [`${fmt(d.outliers.filter((o) => o.comment).length)} have a comment.`] }) : ""}${out}</section>`;
+}
+after.calibration = () => $("#cycle-pick")?.addEventListener("change", (e) => { state.cycleId = Number(e.target.value); render(); });
+
+const REQ_STATUS = [["pending", "Waiting"], ["approved", "Approved"], ["rejected", "Rejected"], ["", "All"]];
+
+async function requestsView(...args) {
+  state.req ||= { status: "pending", open: null };
+  const prefill = args[0] === "new" ? decodeURIComponent(args[1] || "") : null;
+  const d = await api(`/api/requests?status=${state.req.status}`);
+  const admin = d.can_decide;
+  $("#subtitle").textContent = admin ? "Promotions, market adjustments and retention raises outside the annual review. Each one is checked against statutory minimums before you can approve it."
+    : "Ask the rewards team for a promotion, market adjustment or retention raise outside the annual review.";
+  const seg = `<div class="seg" role="group" aria-label="Status">${REQ_STATUS.map(([k, l]) => `<button type="button" data-rstatus="${k}" class="${state.req.status === k ? "on" : ""}" aria-pressed="${state.req.status === k}">${l}${k ? ` <span class="muted">${d.counts[k]}</span>` : ""}</button>`).join("")}</div>`;
+  const rows = d.rows.map((r) => {
+    const issues = r.issues.length ? `<ul class="issues">${r.issues.map((i) => `<li class="${i.blocking ? "error" : "warn-text"}">${i.blocking ? "Blocked. " : ""}${esc(i.text)}</li>`).join("")}</ul>` : "";
+    const decide = admin && r.status === "pending" ? `<div class="decide" data-req="${r.id}"><label>Note<input type="text" data-rnote="${r.id}" placeholder="Required to reject" maxlength="300"></label>
+        <span class="row"><button type="button" class="btn small primary" data-rdecide="approve" data-rid="${r.id}" ${r.blocked ? "disabled" : ""}>Approve</button><button type="button" class="btn small" data-rdecide="reject" data-rid="${r.id}">Reject</button></span></div>` : "";
+    const decided = r.status !== "pending" ? `<p class="muted">${r.status === "approved" ? "Approved" : "Rejected"} by ${esc(r.decided_by || "–")} on ${esc((r.decided_at || "").slice(0, 10))}.${r.decision_note ? ` ${esc(r.decision_note)}` : ""}</p>` : "";
+    return `<article class="req ${r.status}"><div class="toolbar"><div class="row">${empLink(r.emp_id, r.name)}<span class="kind">${esc(r.type)}</span><span class="badge ${{ pending: "submitted", approved: "approved", rejected: "returned" }[r.status]}">${{ pending: "Waiting", approved: "Approved", rejected: "Rejected" }[r.status]}</span></div>
+        <span class="muted">Raised by ${esc(r.requested_by)} on ${esc((r.requested_at || "").slice(0, 10))}</span></div>
+      <dl class="figures compact"><div><dt>Role</dt><dd>${esc(r.function)}, ${esc(r.country)}</dd></div><div><dt>Grade</dt><dd>${esc(r.grade)}${r.new_grade ? ` to ${esc(r.new_grade)}` : ""}</dd></div>
+        <div><dt>Increase</dt><dd>${pct(r.pct, 1)}</dd></div><div><dt>Fixed pay</dt><dd>${money(r.fixed, r.currency)} to ${money(r.new_fixed, r.currency)}</dd></div>
+        <div><dt>Compa-ratio</dt><dd>${r.compa == null ? "–" : ratio(r.compa)} to ${r.new_compa == null ? "–" : ratio(r.new_compa)}</dd></div><div><dt>From</dt><dd>${dateText(r.effective_date)}</dd></div></dl>
+      <p>${esc(r.reason)}</p>${issues}${decided}${decide}</article>`;
+  }).join("");
+  const form = d.can_raise ? `<section class="block" id="req-new"><h2>Raise a request</h2>
+      <div class="form-row"><label>Employee ID or name<input id="rq-emp" value="${esc(prefill || "")}" autocomplete="off" list="rq-list"></label><datalist id="rq-list"></datalist>
+        <label>Type<select id="rq-type">${d.types.map((t) => `<option>${esc(t)}</option>`).join("")}</select></label>
+        <label>Increase, %<input type="number" id="rq-pct" min="0.1" max="50" step="0.1" value="8"></label><label>Effective<input type="date" id="rq-eff" value="${new Date().toISOString().slice(0, 10)}"></label></div>
+      <label class="wide">Reason<textarea id="rq-reason" rows="2" maxlength="600" placeholder="For example: counter-offer from a competitor at 18% more"></textarea></label>
+      <p class="note">Promotions move the person up one grade. The rewards team sees whether the new pay meets every statutory minimum and where it lands in the range.</p>
+      <p class="error" id="rq-error"></p><button type="button" class="btn primary" id="rq-go">Raise request</button></section>` : "";
+  return `${prefill !== null ? form : ""}<section class="block"><div class="toolbar"><div><h2>Requests</h2>${admin ? `<p class="sub">Approved this year: ${compact(d.spend_inr, "INR")} INR a year in added pay.</p>` : ""}</div>
+      <div class="row">${seg}${d.can_raise && prefill === null ? `<a class="btn primary" href="#/requests/new/">New request</a>` : ""}</div></div>
+      ${countBar({ noun: "request", total: d.total, all: d.all, filters: state.req.status ? [`Status: ${REQ_STATUS.find(([k]) => k === state.req.status)[1]}`] : [], clear: "req" })}
+      <div class="reqs">${rows || empty(state.req.status === "pending" ? "Nothing is waiting for a decision." : "No requests here yet.")}</div></section>`;
+}
+
+after.requests = () => {
+  const emp = $("#rq-emp");
+  if (!emp) return;
+  let t;
+  emp.addEventListener("input", () => { clearTimeout(t); t = setTimeout(async () => {
+    if (emp.value.trim().length < 2) return;
+    const r = await api(`/api/employees?q=${encodeURIComponent(emp.value.trim())}`);
+    $("#rq-list").innerHTML = r.rows.slice(0, 12).map((p) => `<option value="${esc(p.emp_id)}">${esc(p.name)}, ${esc(p.grade)}, ${esc(p.function)}, ${esc(p.country)}</option>`).join("");
+  }, 200); });
+  $("#rq-go").addEventListener("click", async () => {
+    try {
+      await send("/api/requests", "POST", { emp_id: emp.value.trim().toUpperCase(), type: $("#rq-type").value, pct: Number($("#rq-pct").value),
+        effective_date: $("#rq-eff").value, reason: $("#rq-reason").value });
+      toast("Request raised"); state.req.status = "pending"; location.hash = "#/requests";
+    } catch (err) { $("#rq-error").textContent = err.message; }
+  });
+};

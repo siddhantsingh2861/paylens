@@ -1,0 +1,15 @@
+@font-face{font-family:"IBM Plex Sans";src:url("/static/fonts/ibm-plex-sans-latin-400-normal.woff2") format("woff2");font-weight:400}
+@font-face{font-family:"IBM Plex Sans";src:url("/static/fonts/ibm-plex-sans-latin-600-normal.woff2") format("woff2");font-weight:600}
+body{margin:0;background:#EEF1F5;font:15px/1.6 "IBM Plex Sans",system-ui,sans-serif;color:#16202E}
+.hint{max-width:720px;margin:24px auto 0;color:#526072;font-size:14px}
+.letter{position:relative;max-width:720px;margin:20px auto;background:#fff;padding:56px 64px;border-radius:8px;box-shadow:0 1px 3px rgba(22,32,46,.08)}
+.letter header{display:flex;justify-content:space-between;gap:16px;border-bottom:2px solid #16202E;padding-bottom:14px;margin-bottom:28px;font-size:13px;color:#526072}
+.letter header p{margin:0}
+.letter .org{font-weight:600;color:#16202E;font-size:16px}
+.letter table{border-collapse:collapse;margin:18px 0 22px;min-width:60%}
+.letter th,.letter td{text-align:left;padding:7px 18px 7px 0;border-bottom:1px solid #E7EBF0;font-weight:400}
+.letter td{font-weight:600;font-variant-numeric:tabular-nums}
+.letter .sign{margin-top:36px;font-weight:600}
+.letter footer{margin-top:40px;font-size:12px;color:#526072}
+.draft{position:absolute;top:18px;right:24px;margin:0;color:#C23A2F;font-weight:600;font-size:13px;border:1.5px solid #C23A2F;border-radius:6px;padding:2px 10px}
+@media print{body{background:#fff}.hint{display:none}.letter{box-shadow:none;margin:0;max-width:none;padding:24px 8px;page-break-after:always;break-after:page}}
